@@ -85,6 +85,21 @@ Each item's action comes from the site, by UID: one it lacks is created, one at 
 
 Intermediate commits are off, so a deploy is one transaction: what the dry run showed is what commits, or nothing does. It needs the permission `plone.exportimport.import`, as `@import` does.
 
+## The export the site holds, from git
+
+When the id a site records is a git commit, `plone-delta-export-at` gives the export as it was there, to plan the next deploy from. It needs only git, like `plone-delta-plan`.
+
+```sh
+# An export committed in the repository: git archive of its path.
+plone-delta-export-at . a1b2c3 previous/ --path content
+# An export the repository builds (from Markdown, say): built again by the
+# sub-repository that builds it, as that commit pins it, with its own
+# submodules, the command run there with the output folder appended.
+plone-delta-export-at . a1b2c3 previous/ --checkout frontend -- pnpm export-content
+```
+
+A built export is built with that commit's own code, not today's: a rule the tool tightened since would otherwise refuse content the site was given. The checkouts are linked worktrees of the repositories already checked out, removed afterwards; a commit not fetched yet is fetched from `origin`. A failed command says what it printed.
+
 ## From the command line
 
 In the style of plone.exportimport's `plone-importer`: a `zope.conf` and the site.

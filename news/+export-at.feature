@@ -1,0 +1,1 @@
+`plone-delta-export-at`: the export a site holds, as it was at a git commit: `git archive` of a committed export, or built again with that commit's own code (the sub-repository that builds it, checked out as the commit pins it, with its submodules). @djay
