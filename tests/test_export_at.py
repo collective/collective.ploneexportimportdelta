@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collective.ploneexportimportdelta.export_at import CommandFailed
 from collective.ploneexportimportdelta.export_at import export_at
+from collective.ploneexportimportdelta.export_at import main
 from pathlib import Path
 
 import pytest
@@ -124,3 +125,33 @@ def test_it_needs_a_path_or_a_command(tmp_path):
     deployed = commit(repo, {"x": "y"}, "one")
     with pytest.raises(ValueError, match="path"):
         export_at(repo, deployed, tmp_path / "previous")
+
+
+# The command line, as its usage says: options after the positionals, and the
+# build command after `--`.
+
+
+def test_the_command_line_takes_a_path_after_its_arguments(tmp_path, capsys):
+    repo = init(tmp_path / "site")
+    deployed = commit(repo, {"export/content/a/data.json": '{"title": "Then"}'}, "one")
+    out = tmp_path / "previous"
+    main([str(repo), deployed, str(out), "--path", "export"])
+    printed = Path(capsys.readouterr().out.strip())
+    assert (printed / "content" / "a" / "data.json").read_text() == '{"title": "Then"}'
+
+
+def test_the_command_line_takes_a_checkout_and_a_command(tmp_path, capsys):
+    site = builder(tmp_path, "v1", "lib1")
+    deployed = git(site, "rev-parse", "HEAD")
+    out = tmp_path / "previous"
+    main([
+        str(site),
+        deployed,
+        str(out),
+        "--checkout",
+        "frontend",
+        "--",
+        sys.executable,
+        "build.py",
+    ])
+    assert (out / "content" / "built.txt").read_text() == "v1 with lib1"

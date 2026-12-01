@@ -154,11 +154,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--checkout", help="The sub-repository (a gitlink) that builds the export"
     )
-    parser.add_argument(
-        "command", nargs=argparse.REMAINDER, help="-- CMD: how it builds it"
-    )
-    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    argv = sys.argv[1:] if argv is None else argv
+    # The build command goes after `--`, split off here: a trailing positional
+    # (nargs=REMAINDER) took the options after the positionals for the command.
+    split = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:split])
+    command = argv[split + 1 :]
     out = export_at(
         Path(args.repo),
         args.commit,
