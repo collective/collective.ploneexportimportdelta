@@ -117,6 +117,7 @@ def test_record_after_a_full_import(functional, capsys):
     assert run(portal, parse_args(["zope.conf", "plone", "--record", "imported"])) == 0
     transaction.begin()
     assert deployed(portal)["export"] == "imported"
+    assert deployed(portal)["counter"] == site_counter(portal)
 
 
 def test_one_mode_is_required():
@@ -153,6 +154,7 @@ def test_show_prints_the_counter_too(site, capsys):  # noqa: F811
     shown = json.loads(capsys.readouterr().out)
     assert shown["counter"] == site_counter(portal)
     assert shown["export"] == "first"
+    assert "deployed_counter" in shown
 
 
 def test_import_delta_applies_it_and_records_the_export(site, tmp_path, capsys):  # noqa: F811
@@ -202,3 +204,33 @@ def test_import_delta_dry_run_writes_nothing(site, tmp_path, capsys):  # noqa: F
 def test_import_delta_needs_a_counter_or_force(tmp_path):
     with pytest.raises(SystemExit):
         parse_args(["zope.conf", "plone", "--import-delta", str(tmp_path)])
+
+
+# A release that goes on writing after its delta (upgrade steps, reindexes)
+# records the counter it leaves once it is done: the next deploy is refused
+# only by what an editor changes after that.
+
+
+def test_record_counter_records_the_counter_the_site_has_now(site, tmp_path, capsys):  # noqa: F811
+    portal, first = site
+    delta = planned(first, tmp_path)
+    counter = site_counter(portal)
+    args = delta_args(delta, "--counter", str(counter), "--export-id", "second")
+    assert run(portal, args) == 0
+    transaction.begin()
+    portal["kept"].reindexObject()  # the release's own later writes
+    transaction.commit()
+    assert deployed(portal)["counter"] != site_counter(portal)
+    capsys.readouterr()
+    assert run(portal, parse_args(["zope.conf", "plone", "--record-counter"])) == 0
+    transaction.begin()
+    held = deployed(portal)
+    assert held["counter"] == site_counter(portal)
+    assert held["export"] == "second"
+    assert json.loads(capsys.readouterr().out) == held
+
+
+def test_record_counter_needs_a_recorded_export(functional, capsys):
+    portal = functional["portal"]
+    with pytest.raises(ValueError, match="no export"):
+        run(portal, parse_args(["zope.conf", "plone", "--record-counter"]))

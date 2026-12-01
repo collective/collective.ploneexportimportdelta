@@ -1,7 +1,9 @@
 """`@import-delta`: import_delta over REST, beside plone.exportimport's `@import`.
 
 GET answers the catalog counter, and the export the site holds (`export`,
-`at`: its id and when it was deployed, null before a deploy names one). POST
+`at`: its id and when it was deployed, null before a deploy names one) with
+the counter that deploy left (`deployed_counter`): a caller that sends it with
+the next deploy is refused by any change made on the site since. POST
 takes a partial export as a zip in `file` (as `@import` does), `deletes` and
 `states` (JSON lists of UIDs: the items to delete, and those only to
 transition), `dry_run`, `export` (the id of the export being deployed,
@@ -37,6 +39,7 @@ class CounterGet(Service):
             "counter": site_counter(self.context),
             "export": held.get("export"),
             "at": held.get("at"),
+            "deployed_counter": held.get("counter"),
         }
 
 

@@ -3,11 +3,16 @@
 In the style of plone.exportimport's `plone-importer`: a zope.conf and the
 site, then one of:
 
-  --show         print the export the site was last deployed from and its
-                 catalog counter, as JSON (what GET @import-delta answers)
+  --show         print the export the site was last deployed from, the
+                 catalog counter that deploy left and the site's counter now,
+                 as JSON (what GET @import-delta answers)
   --plan         what a deploy would change, as JSON; nothing is saved
   --commit       deploy it, in one transaction
   --record ID    after a full import, record ID as the export the site holds
+                 (and the counter the import left)
+  --record-counter
+                 record the counter now as the one the last deploy left: the
+                 last step of a release that writes more after its delta
   --import-delta DIR
                  apply a delta plone-delta-plan wrote, in one transaction:
                  POST @import-delta's twin, for a deploy on the site's own
@@ -28,6 +33,7 @@ from .deploy import deploy
 from .deploy import DeployRefused
 from .deployed import deployed
 from .deployed import record
+from .deployed import record_counter
 from pathlib import Path
 from plone import api
 from plone.exportimport.utils import cli as cli_helpers
@@ -61,6 +67,12 @@ def parse_args(args: list[str]) -> argparse.Namespace:
         "--record",
         metavar="ID",
         help="After a full import, record ID as the export the site holds",
+    )
+    mode.add_argument(
+        "--record-counter",
+        action="store_true",
+        help="Record the catalog counter now as the one the last deploy left, "
+        "for a release that writes more after its delta",
     )
     mode.add_argument(
         "--import-delta",
@@ -143,13 +155,19 @@ def run(site, args: argparse.Namespace) -> int:
                     "export": held.get("export"),
                     "at": held.get("at"),
                     "counter": site_counter(site),
+                    "deployed_counter": held.get("counter"),
                 })
             )
             return 0
         if args.import_delta:
             return _import_delta(site, args)
+        if args.record_counter:
+            record_counter(site, site_counter(site))
+            transaction.commit()
+            print(json.dumps(deployed(site)))
+            return 0
         if args.record:
-            record(site, args.record)
+            record(site, args.record, site_counter(site))
             transaction.commit()
             print(json.dumps(deployed(site)))
             return 0
