@@ -54,7 +54,8 @@ The check is Plone's catalog counter (`portal_catalog.getCounter()`, the number 
 # Which export does the site hold, and its counter? Read the counter before
 # exporting: an edit during the export moves it.
 curl -u admin -H 'Accept: application/json' https://site/@import-delta
-# {"counter": 4120, "export": "a1b2c3", "at": "2026-12-01T07:09:43.120934+00:00"}
+# {"counter": 4120, "export": "a1b2c3", "at": "2026-12-01T07:09:43.120934+00:00",
+#  "deployed_counter": 4120}
 
 # Deploy what changed since that export, and record the new one.
 curl -u admin -H 'Accept: application/json' https://site/@import-delta \
@@ -82,7 +83,7 @@ curl … -F file=@../delta.zip -F "deletes=$(cat deletes.json)" \
 
 Any difference in an item's `data.json` or its files sends the item, whole; `--ignore-field FIELD` leaves a field out of the compare. A moved item is sent at its new path, `deletes.json` lists the UIDs the new export no longer has, `states.json` the UIDs of the items whose review state is all that changed, and `redirects.json` the redirects the new export adds or points elsewhere.
 
-Each item's action comes from the site, by UID: one it lacks is created, one at the same path is updated, one at another path is moved there (with a redirect from the old path) and updated. The answer is the report, with the `counter` to send next time. Keep it with the export, in git, say.
+Each item's action comes from the site, by UID: one it lacks is created, one at the same path is updated, one at another path is moved there (with a redirect from the old path) and updated. The answer is the report, with the `counter` to send next time. The site records that counter with the export (GET answers it as `deployed_counter`), so a caller can send it with the next deploy and be refused by any change made on the site since the last one, not only since it planned.
 
 Intermediate commits are off, so a deploy is one transaction: what the dry run showed is what commits, or nothing does. It needs the permission `plone.exportimport.import`, as `@import` does.
 
@@ -118,10 +119,11 @@ plone-importer-delta instance/etc/zope.conf Plone --commit \
     --new export-d4e5f6/ --new-id d4e5f6
 ```
 
-- `--show` prints the export the site was last deployed from, when, and the catalog counter, as JSON (what `GET @import-delta` answers). Fetch that export as `--previous`.
+- `--show` prints the export the site was last deployed from, when, the catalog counter that deploy left (`deployed_counter`) and the counter now, as JSON (what `GET @import-delta` answers). Fetch that export as `--previous`.
 - `--plan` prints what a deploy would change, as JSON, and saves nothing.
 - `--commit` deploys it, in one transaction, and records `--new-id`.
-- `--record ID` records `ID` as the export the site holds, after a full import with `plone-importer`.
+- `--record ID` records `ID` as the export the site holds, after a full import with `plone-importer`, with the counter the import left.
+- `--record-counter` records the counter now as the one the last deploy left, keeping its export: the last step of a release that writes more (upgrade steps, reindexes) after its delta.
 - `--import-delta DIR` applies a delta `plone-delta-plan` wrote, in one transaction: `POST @import-delta`'s twin, for a deploy that runs on the site's own machine (a release step) and so needs no credentials. It takes `--counter N` (the counter `--show` printed when the delta was planned) or `--force`, `--export-id ID` (recorded as the export the site holds, in the same transaction), `--under PATH` (as `under` above) and `--dry-run`. A counter the site has moved past is refused, exit status 1, and nothing is written.
 - `--overwrite PATH` takes a page from the new export even over an editor's change. It can be given more than once.
 - `--reset`: the new export wins everywhere (see below).

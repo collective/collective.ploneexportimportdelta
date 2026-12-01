@@ -18,14 +18,19 @@ from zope.annotation.interfaces import IAnnotations
 KEY = "collective.ploneexportimportdelta.deployed"
 
 
-def deployed(site) -> dict[str, str] | None:
-    """{"export": <id>, "at": <ISO time>} of the last deploy, or None."""
+def deployed(site) -> dict[str, Any] | None:
+    """{"export": <id>, "at": <ISO time>, "counter": <catalog counter>} of the
+    last deploy, or None. "counter" is the one the deploy left (None if its
+    caller recorded none): an editor's change since moves the site's own."""
     stored = IAnnotations(site).get(KEY)
-    return dict(stored) if stored is not None else None
+    if stored is None:
+        return None
+    return {"counter": None, **stored}
 
 
-def record(site, export_id: str) -> None:
-    """Record that the site now holds `export_id`, as of now.
+def record(site, export_id: str, counter: int | None = None) -> None:
+    """Record that the site now holds `export_id`, as of now, and the catalog
+    counter the deploy left (`counter`).
 
     Writes, never commits: call it in the transaction that put the content
     there, after its last write. A full import's caller records the export it
@@ -36,8 +41,18 @@ def record(site, export_id: str) -> None:
     # To the microsecond: whole seconds would take the deploy's own writes, in
     # the same second, for an editor's on the next deploy.
     IAnnotations(site)[KEY] = PersistentMapping(
-        export=export_id, at=datetime.now(timezone.utc).isoformat()
+        export=export_id, at=datetime.now(timezone.utc).isoformat(), counter=counter
     )
+
+
+def record_counter(site, counter: int) -> None:
+    """Record `counter` as the one the last deploy left, keeping its export:
+    for a release that goes on writing (upgrade steps, reindexes) after its
+    delta. Writes, never commits."""
+    stored = IAnnotations(site).get(KEY)
+    if stored is None:
+        raise ValueError("no export recorded on the site to record a counter for")
+    stored["counter"] = counter
 
 
 def _rel(site, path: str) -> str:

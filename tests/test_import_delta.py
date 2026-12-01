@@ -15,6 +15,7 @@ from __future__ import annotations
 from collective.ploneexportimportdelta.delta import import_delta
 from collective.ploneexportimportdelta.delta import site_counter
 from collective.ploneexportimportdelta.delta import StaleCounter
+from collective.ploneexportimportdelta.deployed import deployed
 from plone import api
 from plone.app.redirector.interfaces import IRedirectionStorage
 from plone.exportimport.importers import get_importer
@@ -213,3 +214,35 @@ def test_a_redirect_the_export_names_is_added(site, tmp_path):
     transaction.begin()
     storage = getUtility(IRedirectionStorage)
     assert storage.get(f"{site_path}/renamed") == f"{site_path}/kept"
+
+
+# The site records the counter its deploy left, with the export: a caller
+# sends that counter with the next deploy, so an editor's change made at any
+# time since, not only while the next deploy was planned, refuses it.
+
+
+def test_the_deploy_records_the_counter_it_leaves(site, tmp_path):
+    portal, counter = site
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    report = deploy(portal, delta, deletes=[], counter=counter, export_id="second")
+    transaction.begin()
+    assert deployed(portal)["counter"] == report["counter"] == site_counter(portal)
+
+
+def test_a_change_since_the_deploy_refuses_the_next(site, tmp_path):
+    portal, counter = site
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    deploy(portal, delta, deletes=[], counter=counter, export_id="second")
+    transaction.begin()
+    portal["kept"].title = "An editor's"
+    portal["kept"].reindexObject()
+    transaction.commit()
+    again = write_export(tmp_path / "again", [{**CHANGED, "title": "Again"}])
+    with pytest.raises(StaleCounter):
+        deploy(
+            portal,
+            again,
+            deletes=[],
+            counter=deployed(portal)["counter"],
+            export_id="third",
+        )

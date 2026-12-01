@@ -131,8 +131,9 @@ def import_delta(
 
     export_id: the id of the export being deployed (a git commit, a bucket
     object's name), recorded as the one the site holds in the same
-    transaction, after the content: what `deployed(site)` and GET
-    `@import-delta` answer next. Nothing is recorded on a dry run.
+    transaction, after the content, with the counter the deploy leaves: what
+    `deployed(site)` and GET `@import-delta` answer next. Nothing is recorded
+    on a dry run.
 
     under: a container's path in the site (e.g. "en"); the export is applied
     inside it as if the container were the export's site (see `under.py`).
@@ -215,9 +216,9 @@ def _import_delta(
     report: dict[str, Any] = {"plan": changeset, "counter": current}
 
     def after_writes() -> None:
-        if export_id is not None:
-            record(site, export_id)
         report["counter"] = site_counter(site)
+        if export_id is not None:
+            record(site, export_id, report["counter"])
 
     report["apply"] = apply_changeset(
         site,

@@ -62,7 +62,12 @@ def test_get_answers_the_counter(site):
     portal, counter = site
     body, status = call(portal, "GET")
     assert status == 200
-    assert body == {"counter": counter, "export": None, "at": None}
+    assert body == {
+        "counter": counter,
+        "export": None,
+        "at": None,
+        "deployed_counter": None,
+    }
 
 
 # A deploy can name the export it deploys (a git commit, a bucket object): the
@@ -91,6 +96,15 @@ def test_a_deploy_records_the_export_it_names(site, tmp_path):
     assert body["committed"] is True
     assert deployed(portal)["export"] == "d4e5f6"
     assert call(portal, "GET")[0]["export"] == "d4e5f6"
+
+
+def test_get_answers_the_counter_the_last_deploy_left(site, tmp_path):
+    portal, counter = site
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    data = {"deletes": "[]", "counter": str(counter), "export": "d4e5f6"}
+    posted, _ = call(portal, "POST", data, delta)
+    body, _ = call(portal, "GET")
+    assert body["deployed_counter"] == posted["counter"] == body["counter"]
 
 
 def test_a_dry_run_records_nothing(site, tmp_path):
