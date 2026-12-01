@@ -202,3 +202,21 @@ def test_import_delta_dry_run_writes_nothing(site, tmp_path, capsys):  # noqa: F
 def test_import_delta_needs_a_counter_or_force(tmp_path):
     with pytest.raises(SystemExit):
         parse_args(["zope.conf", "plone", "--import-delta", str(tmp_path)])
+
+
+def test_import_delta_under_applies_it_inside_a_container(site, tmp_path, capsys):  # noqa: F811
+    portal, _ = site
+    with api.env.adopt_roles(["Manager"]):
+        api.content.create(portal, "Document", id="tree", title="Tree")
+    transaction.commit()
+    delta = write_export(
+        tmp_path / "delta",
+        [{**KEPT, "@id": "/new-page", "id": "new-page", "UID": "9" * 32}],
+    )
+    (delta / "deletes.json").write_text("[]")
+    (delta / "states.json").write_text("[]")
+    assert run(portal, delta_args(delta, "--force", "--under", "tree")) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["plan"]["creates"] == ["tree/new-page"]
+    transaction.begin()
+    assert "new-page" in portal["tree"] and "new-page" not in portal

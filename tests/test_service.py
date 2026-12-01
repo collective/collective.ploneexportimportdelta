@@ -221,3 +221,16 @@ def test_a_report_holding_zodb_types_is_answered(site, tmp_path, monkeypatch):
     )
     assert status == 200, body
     assert body["scales"] == {"a": 1}
+
+
+def test_under_applies_it_inside_a_container(site, tmp_path):
+    portal, _ = site
+    with api.env.adopt_roles(["Manager"]):
+        api.content.create(portal, "Document", id="tree", title="Tree")
+    transaction.commit()
+    delta = write_export(tmp_path / "delta", [ADDED])
+    data = {"force": "true", "under": "tree"}
+    body, status = call(portal, "POST", data, delta)
+    assert status == 200, body
+    assert body["plan"]["creates"] == ["tree/added"]
+    assert "added" in portal["tree"] and "added" not in portal
