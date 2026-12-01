@@ -1,10 +1,13 @@
 """`@import-delta`: import_delta over REST, beside plone.exportimport's `@import`.
 
-GET answers the catalog counter. POST takes a partial export as a zip in
-`file` (as `@import` does), `deletes` and `states` (JSON lists of UIDs: the
-items to delete, and those only to transition), `dry_run`, and
-either the `counter` the caller's export was taken at or `force`. A counter
-the site has moved past is a 409 that answers the site's current one.
+GET answers the catalog counter, and the export the site holds (`export`,
+`at`: its id and when it was deployed, null before a deploy names one). POST
+takes a partial export as a zip in `file` (as `@import` does), `deletes` and
+`states` (JSON lists of UIDs: the items to delete, and those only to
+transition), `dry_run`, `export` (the id of the export being deployed,
+recorded in the deploy's transaction), and either the `counter` the caller's
+export was taken at or `force`. A counter the site has moved past is a 409
+that answers the site's current one.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from __future__ import annotations
 from .delta import import_delta
 from .delta import site_counter
 from .delta import StaleCounter
+from .deployed import deployed
 from io import BytesIO
 from plone.exportimport.utils import zip_utils
 from plone.restapi.serializer.converters import json_compatible
@@ -27,8 +31,13 @@ def _flag(value: str | None) -> bool:
 
 
 class CounterGet(Service):
-    def reply(self) -> dict[str, int]:
-        return {"counter": site_counter(self.context)}
+    def reply(self) -> dict[str, Any]:
+        held = deployed(self.context) or {}
+        return {
+            "counter": site_counter(self.context),
+            "export": held.get("export"),
+            "at": held.get("at"),
+        }
 
 
 class ImportDeltaPost(Service):
@@ -63,6 +72,7 @@ class ImportDeltaPost(Service):
                     states=states,
                     counter=None if force else int(counter),
                     dry_run=_flag(form.get("dry_run")),
+                    export_id=form.get("export") or None,
                 )
             )
         except StaleCounter as exc:

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from collective.ploneexportimportdelta import service
 from collective.ploneexportimportdelta.delta import site_counter
+from collective.ploneexportimportdelta.deployed import deployed
+from collective.ploneexportimportdelta.deployed import record
 from persistent.mapping import PersistentMapping
 from plone import api
 from plone.app.testing import SITE_OWNER_NAME
@@ -60,7 +62,62 @@ def test_get_answers_the_counter(site):
     portal, counter = site
     body, status = call(portal, "GET")
     assert status == 200
-    assert body == {"counter": counter}
+    assert body == {"counter": counter, "export": None, "at": None}
+
+
+# A deploy can name the export it deploys (a git commit, a bucket object): the
+# site records it in the deploy's own transaction, and GET answers it. A caller
+# then asks the site which export it holds, so two deploys queued one behind
+# the other cannot plan from a stale record of their own.
+
+
+def test_get_answers_the_export_the_site_holds(site):
+    portal, _counter = site
+    record(portal, "a1b2c3")
+    transaction.commit()
+    body, status = call(portal, "GET")
+    assert status == 200
+    assert body["export"] == "a1b2c3"
+    assert body["at"] == deployed(portal)["at"]
+    assert body["counter"] == site_counter(portal)
+
+
+def test_a_deploy_records_the_export_it_names(site, tmp_path):
+    portal, counter = site
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    data = {"deletes": "[]", "counter": str(counter), "export": "d4e5f6"}
+    body, status = call(portal, "POST", data, delta)
+    assert status == 200, body
+    assert body["committed"] is True
+    assert deployed(portal)["export"] == "d4e5f6"
+    assert call(portal, "GET")[0]["export"] == "d4e5f6"
+
+
+def test_a_dry_run_records_nothing(site, tmp_path):
+    portal, counter = site
+    record(portal, "a1b2c3")
+    transaction.commit()
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    data = {
+        "deletes": "[]",
+        "counter": str(counter),
+        "export": "d4e5f6",
+        "dry_run": "true",
+    }
+    body, status = call(portal, "POST", data, delta)
+    assert status == 200, body
+    assert deployed(portal)["export"] == "a1b2c3"
+
+
+def test_a_refused_deploy_records_nothing(site, tmp_path):
+    portal, counter = site
+    record(portal, "a1b2c3")
+    transaction.commit()
+    delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
+    data = {"deletes": "[]", "counter": str(counter - 1), "export": "d4e5f6"}
+    body, status = call(portal, "POST", data, delta)
+    assert status == 409, body
+    assert deployed(portal)["export"] == "a1b2c3"
 
 
 def test_post_deploys_and_answers_the_next_counter(site, tmp_path):
