@@ -1,0 +1,1 @@
+`@import-delta` records the export a deploy names (`export`, a git commit or a bucket object's name) in the deploy's transaction, and GET answers the export the site holds with its counter, so a caller plans from what the site has rather than from a record of its own. @djay

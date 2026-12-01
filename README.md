@@ -51,13 +51,14 @@ For a site that rarely changes but for its deploys. It takes a partial export, t
 The check is Plone's catalog counter (`portal_catalog.getCounter()`, the number plone.app.caching puts in its ETags). Every catalog write adds one, so an edit, a new or deleted page, a move or a transition moves it; an image scale or a login does not.
 
 ```sh
-# Read the counter, then export: an edit during the export moves the counter.
+# Which export does the site hold, and its counter? Read the counter before
+# exporting: an edit during the export moves it.
 curl -u admin -H 'Accept: application/json' https://site/@import-delta
-# {"counter": 4120}
+# {"counter": 4120, "export": "a1b2c3", "at": "2026-12-01T07:09:43.120934+00:00"}
 
-# Deploy what changed since that export.
+# Deploy what changed since that export, and record the new one.
 curl -u admin -H 'Accept: application/json' https://site/@import-delta \
-    -F file=@delta.zip -F counter=4120 -F 'deletes=["8c1f…"]'
+    -F file=@delta.zip -F counter=4120 -F 'deletes=["8c1f…"]' -F export=d4e5f6
 ```
 
 - `file`: a zip of a plone.exportimport export holding only the items to create, update or move, as `@import` takes.
@@ -66,6 +67,7 @@ curl -u admin -H 'Accept: application/json' https://site/@import-delta \
 - `states`: a JSON list of the UIDs whose review state alone changed. Each is in the export, at the path the site has it, and is transitioned to its `data.json`'s `review_state` without being imported: an import reindexes the item's whole text, a file's included. A UID the site or the export lacks fails the deploy.
 - `counter`: the counter read before the export. If the site's is another, the answer is `409` with the site's `counter`, and nothing is written.
 - `force=true` instead of `counter`: apply whatever the site changed since, for a site that is only a copy of its export. One of `counter` and `force` is required.
+- `export`: the id of the export being deployed (a git commit, a bucket object's name). The site records it as the export it holds, in the same transaction as the content, and GET answers it with when (`at`). So the caller asks the site which export to plan from (`export` is null until a deploy names one), and two deploys queued one behind the other cannot plan from a stale record of their own.
 - `dry_run=true`: run it all, answer the report, and write nothing.
 
 `plone-delta-plan` writes the delta from two exports, the one the site was last deployed from and the new one. It needs no site:
