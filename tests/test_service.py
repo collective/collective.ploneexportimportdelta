@@ -72,7 +72,7 @@ def test_get_answers_the_counter(site):
 
 
 def test_get_answers_the_export_the_site_holds(site):
-    portal, counter = site
+    portal, _counter = site
     record(portal, "a1b2c3")
     transaction.commit()
     body, status = call(portal, "GET")
@@ -98,7 +98,12 @@ def test_a_dry_run_records_nothing(site, tmp_path):
     record(portal, "a1b2c3")
     transaction.commit()
     delta = write_export(tmp_path / "delta", [{**CHANGED, "title": "After"}])
-    data = {"deletes": "[]", "counter": str(counter), "export": "d4e5f6", "dry_run": "true"}
+    data = {
+        "deletes": "[]",
+        "counter": str(counter),
+        "export": "d4e5f6",
+        "dry_run": "true",
+    }
     body, status = call(portal, "POST", data, delta)
     assert status == 200, body
     assert deployed(portal)["export"] == "a1b2c3"
