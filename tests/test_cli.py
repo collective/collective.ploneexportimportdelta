@@ -234,3 +234,21 @@ def test_record_counter_needs_a_recorded_export(functional, capsys):
     portal = functional["portal"]
     with pytest.raises(ValueError, match="no export"):
         run(portal, parse_args(["zope.conf", "plone", "--record-counter"]))
+
+
+def test_import_delta_under_applies_it_inside_a_container(site, tmp_path, capsys):  # noqa: F811
+    portal, _ = site
+    with api.env.adopt_roles(["Manager"]):
+        api.content.create(portal, "Document", id="tree", title="Tree")
+    transaction.commit()
+    delta = write_export(
+        tmp_path / "delta",
+        [{**KEPT, "@id": "/new-page", "id": "new-page", "UID": "9" * 32}],
+    )
+    (delta / "deletes.json").write_text("[]")
+    (delta / "states.json").write_text("[]")
+    assert run(portal, delta_args(delta, "--force", "--under", "tree")) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["plan"]["creates"] == ["tree/new-page"]
+    transaction.begin()
+    assert "new-page" in portal["tree"] and "new-page" not in portal

@@ -95,6 +95,12 @@ def parse_args(args: list[str]) -> argparse.Namespace:
         "site holds (--import-delta)",
     )
     parser.add_argument(
+        "--under",
+        metavar="PATH",
+        help="Apply --import-delta inside this container, as if it were the "
+        "export's site",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Run --import-delta and write nothing",
@@ -203,6 +209,7 @@ def _import_delta(site, args: argparse.Namespace) -> int:
             counter=None if args.force else args.counter,
             dry_run=args.dry_run,
             export_id=args.export_id,
+            under=args.under,
         )
     except StaleCounter as exc:
         print(f"refused: {exc}", file=sys.stderr)

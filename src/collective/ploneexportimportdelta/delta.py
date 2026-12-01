@@ -21,12 +21,17 @@ from .classify import layout_redirects
 from .classify import load_exportimport_tree
 from .classify import SITE_ROOT
 from .deployed import record
+from .under import Container
+from .under import export_under
+from .under import outside
 from collections.abc import Iterable
 from pathlib import Path
 from plone import api
 from typing import Any
 
 import json
+import shutil
+import tempfile
 
 
 class StaleCounter(Exception):
@@ -111,6 +116,7 @@ def import_delta(
     states: Iterable[str] = (),
     dry_run: bool = False,
     export_id: str | None = None,
+    under: str | None = None,
 ) -> dict[str, Any]:
     """Apply a partial export and `deletes` (UIDs) in one transaction; abort
     it instead when `dry_run`. The items whose UIDs are in `states` are only
@@ -128,12 +134,72 @@ def import_delta(
     transaction, after the content, with the counter the deploy leaves: what
     `deployed(site)` and GET `@import-delta` answer next. Nothing is recorded
     on a dry run.
+
+    under: a container's path in the site (e.g. "en"); the export is applied
+    inside it as if the container were the export's site (see `under.py`).
+    The plan's paths are the site's. A delete, or a UID the site holds,
+    outside the container raises LookupError, writing nothing.
     """
     current = site_counter(site)
     if counter is not None and counter != current:
         raise StaleCounter(counter, current)
+    if under is None:
+        return _import_delta(
+            site,
+            Path(export),
+            deletes=deletes,
+            current=current,
+            states=states,
+            dry_run=dry_run,
+            export_id=export_id,
+            under=None,
+        )
+    under = under.strip("/")
+    obj = site.unrestrictedTraverse(under, None)
+    if obj is None or not getattr(obj.aq_base, "isPrincipiaFolderish", False):
+        raise LookupError(f"under {under!r}: the site has no such container")
+    work = Path(tempfile.mkdtemp(prefix="import-delta-under-"))
+    try:
+        rewritten = export_under(
+            Path(export),
+            work / "export",
+            Container(under, api.content.get_uuid(obj), obj.getId(), obj.portal_type),
+            "/".join(site.getPhysicalPath()),
+        )
+        return _import_delta(
+            site,
+            rewritten,
+            deletes=deletes,
+            current=current,
+            states=states,
+            dry_run=dry_run,
+            export_id=export_id,
+            under=under,
+        )
+    finally:
+        shutil.rmtree(work)
+
+
+def _import_delta(
+    site,
+    export: Path,
+    *,
+    deletes: Iterable[str],
+    current: int,
+    states: Iterable[str],
+    dry_run: bool,
+    export_id: str | None,
+    under: str | None,
+) -> dict[str, Any]:
     tree, dirs = load_exportimport_tree(Path(export) / "content")
     changeset = plan(site, tree, deletes, states)
+    if under is not None:
+        found = outside(changeset, under)
+        if found:
+            raise LookupError(
+                f"outside {under!r}, which this export is applied under: "
+                + ", ".join(found)
+            )
     # Redirects the export names (its redirects.json, as plone.exportimport
     # writes them, under the site's physical path): added, keeping any the
     # site already has.
