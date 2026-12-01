@@ -14,6 +14,7 @@ def test_the_planner_imports_without_zope():
         "import sys\n"
         f"for name in {blocked!r}: sys.modules[name] = None\n"
         "import collective.ploneexportimportdelta.plan\n"
+        "import collective.ploneexportimportdelta.export_at\n"
     )
     result = subprocess.run(  # noqa: S603 -- the test's own code
         [sys.executable, "-c", code], capture_output=True, text=True

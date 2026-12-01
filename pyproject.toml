@@ -51,6 +51,7 @@ release = [
 [project.scripts]
 plone-importer-delta = "collective.ploneexportimportdelta.cli:main"
 plone-delta-plan = "collective.ploneexportimportdelta.plan:main"
+plone-delta-export-at = "collective.ploneexportimportdelta.export_at:main"
 
 [project.entry-points."plone.autoinclude.plugin"]
 target = "plone"
