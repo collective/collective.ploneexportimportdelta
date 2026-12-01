@@ -5,8 +5,9 @@ GET answers the catalog counter, and the export the site holds (`export`,
 takes a partial export as a zip in `file` (as `@import` does), `deletes` and
 `states` (JSON lists of UIDs: the items to delete, and those only to
 transition), `dry_run`, `export` (the id of the export being deployed,
-recorded in the deploy's transaction), and either the `counter` the caller's
-export was taken at or `force`. A counter the site has moved past is a 409
+recorded in the deploy's transaction), `under` (a container's path to apply
+it inside, as if it were the export's site), and either the `counter` the
+caller's export was taken at or `force`. A counter the site has moved past is a 409
 that answers the site's current one.
 """
 
@@ -73,6 +74,7 @@ class ImportDeltaPost(Service):
                     counter=None if force else int(counter),
                     dry_run=_flag(form.get("dry_run")),
                     export_id=form.get("export") or None,
+                    under=form.get("under") or None,
                 )
             )
         except StaleCounter as exc:

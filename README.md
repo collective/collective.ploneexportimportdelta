@@ -68,6 +68,7 @@ curl -u admin -H 'Accept: application/json' https://site/@import-delta \
 - `counter`: the counter read before the export. If the site's is another, the answer is `409` with the site's `counter`, and nothing is written.
 - `force=true` instead of `counter`: apply whatever the site changed since, for a site that is only a copy of its export. One of `counter` and `force` is required.
 - `export`: the id of the export being deployed (a git commit, a bucket object's name). The site records it as the export it holds, in the same transaction as the content, and GET answers it with when (`at`). So the caller asks the site which export to plan from (`export` is null until a deploy names one), and two deploys queued one behind the other cannot plan from a stale record of their own.
+- `under`: a container's path in the site (e.g. `en`, a language folder) to apply the export inside, as if the container were the export's site. The export's `/about` is the container's `about`, its site root is the container itself (its fields and blocks; the container keeps its own id, UID and type), and its redirects move under the container. A delete, or a UID the site holds, outside the container fails the deploy, so nothing outside it is touched. The plan's paths are the site's (`en/about`).
 - `dry_run=true`: run it all, answer the report, and write nothing.
 
 `plone-delta-plan` writes the delta from two exports, the one the site was last deployed from and the new one. It needs no site:
@@ -121,7 +122,7 @@ plone-importer-delta instance/etc/zope.conf Plone --commit \
 - `--plan` prints what a deploy would change, as JSON, and saves nothing.
 - `--commit` deploys it, in one transaction, and records `--new-id`.
 - `--record ID` records `ID` as the export the site holds, after a full import with `plone-importer`.
-- `--import-delta DIR` applies a delta `plone-delta-plan` wrote, in one transaction: `POST @import-delta`'s twin, for a deploy that runs on the site's own machine (a release step) and so needs no credentials. It takes `--counter N` (the counter `--show` printed when the delta was planned) or `--force`, `--export-id ID` (recorded as the export the site holds, in the same transaction) and `--dry-run`. A counter the site has moved past is refused, exit status 1, and nothing is written.
+- `--import-delta DIR` applies a delta `plone-delta-plan` wrote, in one transaction: `POST @import-delta`'s twin, for a deploy that runs on the site's own machine (a release step) and so needs no credentials. It takes `--counter N` (the counter `--show` printed when the delta was planned) or `--force`, `--export-id ID` (recorded as the export the site holds, in the same transaction), `--under PATH` (as `under` above) and `--dry-run`. A counter the site has moved past is refused, exit status 1, and nothing is written.
 - `--overwrite PATH` takes a page from the new export even over an editor's change. It can be given more than once.
 - `--reset`: the new export wins everywhere (see below).
 - `--ignore-field FIELD` leaves a field out of the compare. It can be given more than once.
