@@ -1,0 +1,1 @@
+`plone-importer-delta --import-delta DIR` applies a planned delta in-process with `--counter` (or `--force`), `--export-id` and `--dry-run`: `POST @import-delta`'s twin for a deploy on the site's own machine, with no credentials. `--show` prints the catalog counter too. @djay

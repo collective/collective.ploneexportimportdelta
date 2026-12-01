@@ -102,10 +102,11 @@ plone-importer-delta instance/etc/zope.conf Plone --commit \
     --new export-d4e5f6/ --new-id d4e5f6
 ```
 
-- `--show` prints the export the site was last deployed from, as JSON. Fetch that one as `--previous`.
+- `--show` prints the export the site was last deployed from, when, and the catalog counter, as JSON (what `GET @import-delta` answers). Fetch that export as `--previous`.
 - `--plan` prints what a deploy would change, as JSON, and saves nothing.
 - `--commit` deploys it, in one transaction, and records `--new-id`.
 - `--record ID` records `ID` as the export the site holds, after a full import with `plone-importer`.
+- `--import-delta DIR` applies a delta `plone-delta-plan` wrote, in one transaction: `POST @import-delta`'s twin, for a deploy that runs on the site's own machine (a release step) and so needs no credentials. It takes `--counter N` (the counter `--show` printed when the delta was planned) or `--force`, `--export-id ID` (recorded as the export the site holds, in the same transaction) and `--dry-run`. A counter the site has moved past is refused, exit status 1, and nothing is written.
 - `--overwrite PATH` takes a page from the new export even over an editor's change. It can be given more than once.
 - `--reset`: the new export wins everywhere (see below).
 - `--ignore-field FIELD` leaves a field out of the compare. It can be given more than once.

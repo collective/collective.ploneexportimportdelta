@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collective.ploneexportimportdelta.cli import parse_args
 from collective.ploneexportimportdelta.cli import run
+from collective.ploneexportimportdelta.delta import site_counter
 from collective.ploneexportimportdelta.deployed import deployed
+from collective.ploneexportimportdelta.plan import plan_delta
 from plone import api
 from test_deploy import CHANGED
 from test_deploy import KEPT
@@ -127,3 +129,76 @@ def test_one_mode_is_required():
 def test_a_deploy_needs_both_exports_and_their_ids():
     with pytest.raises(SystemExit):
         parse_args(["zope.conf", "plone", "--plan", "--new", "n", "--new-id", "2"])
+
+
+# --import-delta: the in-process twin of POST @import-delta, for a deploy that
+# runs on the site's own machine (a release step) and so needs no credentials.
+# It applies a delta plone-delta-plan wrote, checked against the counter, and
+# records the export it deploys, in one transaction.
+
+
+def planned(first, tmp_path):
+    delta = tmp_path / "delta"
+    plan_delta(first, second(tmp_path), delta)
+    return delta
+
+
+def delta_args(delta, *more):
+    return parse_args(["zope.conf", "plone", "--import-delta", str(delta), *more])
+
+
+def test_show_prints_the_counter_too(site, capsys):  # noqa: F811
+    portal, _ = site
+    assert run(portal, parse_args(["zope.conf", "plone", "--show"])) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["counter"] == site_counter(portal)
+    assert shown["export"] == "first"
+
+
+def test_import_delta_applies_it_and_records_the_export(site, tmp_path, capsys):  # noqa: F811
+    portal, first = site
+    delta = planned(first, tmp_path)
+    counter = site_counter(portal)
+    args = delta_args(delta, "--counter", str(counter), "--export-id", "second")
+    assert run(portal, args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["committed"] is True
+    transaction.begin()
+    assert portal["changed"].title == "After"
+    assert deployed(portal)["export"] == "second"
+    assert report["counter"] == site_counter(portal)
+
+
+def test_import_delta_refuses_a_stale_counter_and_writes_nothing(
+    site,  # noqa: F811
+    tmp_path,
+    capsys,
+):
+    portal, first = site
+    delta = planned(first, tmp_path)
+    counter = site_counter(portal)
+    args = delta_args(delta, "--counter", str(counter - 1), "--export-id", "second")
+    assert run(portal, args) == 1
+    assert f"it is now {counter}" in capsys.readouterr().err
+    transaction.begin()
+    assert portal["changed"].title == "Before"
+    assert deployed(portal)["export"] == "first"
+
+
+def test_import_delta_dry_run_writes_nothing(site, tmp_path, capsys):  # noqa: F811
+    portal, first = site
+    delta = planned(first, tmp_path)
+    counter = site_counter(portal)
+    args = delta_args(
+        delta, "--counter", str(counter), "--export-id", "second", "--dry-run"
+    )
+    assert run(portal, args) == 0
+    assert json.loads(capsys.readouterr().out)["plan"]["updates"] == ["changed"]
+    transaction.begin()
+    assert portal["changed"].title == "Before"
+    assert deployed(portal)["export"] == "first"
+
+
+def test_import_delta_needs_a_counter_or_force(tmp_path):
+    with pytest.raises(SystemExit):
+        parse_args(["zope.conf", "plone", "--import-delta", str(tmp_path)])
