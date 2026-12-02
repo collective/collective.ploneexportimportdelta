@@ -23,7 +23,9 @@ from test_deploy import CHANGED
 from test_deploy import KEPT
 from test_deploy import REMOVED
 from test_deploy import second
+from test_deploy import page
 from test_deploy import write_export
+from plone.uuid.interfaces import IMutableUUID
 from test_import_under import write_site_root
 
 import pytest
@@ -164,3 +166,81 @@ def test_an_export_s_site_root_is_the_container(functional, tmp_path):
     transaction.begin()
     assert portal["en"].title == "New home"
     assert "added" in portal["en"]
+
+
+# What stays at the site root while the rest goes under the container: a
+# multilingual site keeps its shared, language-neutral folders (templates,
+# say) there. `at_root` names them by their top-level path.
+
+TEMPLATES = page("templates", "Templates", "7" * 32)
+FOOTER = {
+    **page("templates/site-footer", "Footer", "8" * 32),
+    "id": "site-footer",
+}
+
+
+@pytest.fixture
+def site_with_shared(functional, tmp_path):
+    """The site of `site`, with the export's templates already at its root,
+    shared by the languages."""
+    portal = functional["portal"]
+    first = write_export(tmp_path / "first", [KEPT, CHANGED, TEMPLATES, FOOTER])
+    with api.env.adopt_roles(["Manager"]):
+        api.content.create(portal, "Document", id="en", title="English")
+        templates = api.content.create(
+            portal, "Document", id="templates", title="Templates"
+        )
+        IMutableUUID(templates).set(TEMPLATES["UID"])
+        footer = api.content.create(
+            templates, "Document", id="site-footer", title="Footer"
+        )
+        IMutableUUID(footer).set(FOOTER["UID"])
+        templates.reindexObject()
+        footer.reindexObject()
+    transaction.commit()
+    with api.env.adopt_roles(["Manager"]):
+        import_delta(
+            portal,
+            write_export(tmp_path / "pages", [KEPT, CHANGED]),
+            deletes=[],
+            counter=None,
+            under="en",
+        )
+        record(portal, "first")
+    transaction.commit()
+    return portal, first
+
+
+def test_what_stays_at_the_root_is_applied_there(site_with_shared, tmp_path):
+    portal, first = site_with_shared
+    new = write_export(
+        tmp_path / "new",
+        [
+            KEPT,
+            {**CHANGED, "title": "After"},
+            TEMPLATES,
+            {**FOOTER, "title": "New footer"},
+        ],
+    )
+    report = run(
+        portal, first, new, commit=True, reset=True, under="en", at_root=["templates"]
+    )
+    assert report["apply"]["committed"] is True, report
+    assert report["reset"]["missing"] == []
+    assert sorted(report["plan"]["updates"]) == ["en/changed", "templates/site-footer"]
+    transaction.begin()
+    assert portal["templates"]["site-footer"].title == "New footer"
+    assert portal["en"]["changed"].title == "After"
+    assert "templates" not in portal["en"]
+
+
+def test_an_item_whose_uid_the_site_holds_elsewhere_is_refused(
+    site_with_shared, tmp_path
+):
+    """Without `at_root`, the templates would be made again inside the
+    container under UIDs the site already holds: refused, nothing written."""
+    portal, first = site_with_shared
+    with pytest.raises(DeployRefused, match="templates"):
+        run(portal, first, first, commit=True, reset=True, under="en")
+    transaction.begin()
+    assert "templates" not in portal["en"]

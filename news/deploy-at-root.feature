@@ -1,0 +1,1 @@
+`deploy(..., under=..., at_root=[...])`: the export's top-level paths that stay at the site root (a multilingual site's shared templates) are applied there, the rest under the container. A deploy that would make an item whose UID the site holds at another path is refused instead of duplicating it. @djay
