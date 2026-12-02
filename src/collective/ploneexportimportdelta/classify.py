@@ -449,7 +449,9 @@ def conflicts(
         if target in new:
             known.add(new[target].get("review_state"))
         known.discard(None)
-        if known and entry["review_state"] not in known:
+        # A type with no workflow has no state on the site for anyone to change.
+        state = entry["review_state"]
+        if known and state is not None and state not in known:
             found[rel] = "its state changed on the site"
         elif rel not in states and entry["modified"] > since:
             found[rel] = "changed on the site"

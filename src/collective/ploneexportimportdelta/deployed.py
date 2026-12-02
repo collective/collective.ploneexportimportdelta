@@ -61,9 +61,9 @@ def _rel(site, path: str) -> str:
 
 
 def on_site(site, rels: set[str]) -> dict[str, dict[str, Any] | None]:
-    """For each of `rels`, its catalog entry's `modified` and `review_state`,
-    or None when the site has no such item. Unrestricted: what is there, not
-    what the deploying user may see."""
+    """For each of `rels`, its catalog entry's `modified` and `review_state`
+    (None for a type with no workflow), or None when the site has no such
+    item. Unrestricted: what is there, not what the deploying user may see."""
     prefix = "/".join(site.getPhysicalPath())
     found: dict[str, dict[str, Any] | None] = dict.fromkeys(rels)
     paths = [f"{prefix}/{rel}" for rel in rels]
@@ -74,7 +74,8 @@ def on_site(site, rels: set[str]) -> dict[str, dict[str, Any] | None]:
     ):
         found[_rel(site, brain.getPath())] = {
             "modified": brain.modified,
-            "review_state": brain.review_state,
+            # Missing.Value for a type with no workflow: no state, None.
+            "review_state": brain.review_state or None,
         }
     return found
 
