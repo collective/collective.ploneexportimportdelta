@@ -146,3 +146,12 @@ def test_an_update_over_an_editor_s_change_of_state_is_a_conflict():
     assert conflicts(
         plan, previous, new, {"x": site(review_state="private")}, SINCE
     ) == {"x": "its state changed on the site"}
+
+
+def test_an_item_the_site_gives_no_workflow_has_no_state_to_change():
+    """A type with no workflow (an image, say) has no review state on the site:
+    the export declaring one is not an editor changing it."""
+    previous = {"x": item("x", "u1", review_state="published")}
+    new = {"x": item("x", "u1", review_state="published", title="new")}
+    plan = classify(previous, new)
+    assert conflicts(plan, previous, new, {"x": site(review_state=None)}, SINCE) == {}

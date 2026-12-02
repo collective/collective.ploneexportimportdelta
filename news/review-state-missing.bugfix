@@ -1,0 +1,1 @@
+A deploy over an item whose type has no workflow (an image, say) no longer fails: the catalog gives its review state as Missing.Value, which the conflict check could not look up, and it has no state for an editor to change. @djay

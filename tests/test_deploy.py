@@ -283,3 +283,17 @@ def test_an_export_s_relations_are_applied(site, tmp_path):
     assert report["apply"]["relations"]["restored"] == 1
     transaction.begin()
     assert [rel.to_object for rel in portal["kept"].relatedItems] == [portal["changed"]]
+
+
+def test_an_item_with_no_workflow_has_no_review_state(site):
+    """The catalog answers Missing.Value for the review state of an item whose
+    type has no workflow: on_site says None, which nothing mistakes for a state
+    (Missing is unhashable, and a conflict check looks states up in a set)."""
+    from collective.ploneexportimportdelta.deployed import on_site
+
+    portal, _ = site
+    with api.env.adopt_roles(["Manager"]):
+        api.portal.get_tool("portal_workflow").setChainForPortalTypes(["Link"], ())
+        api.content.create(portal, "Link", id="link", remoteUrl="https://example.com")
+    transaction.commit()
+    assert on_site(portal, {"link"})["link"]["review_state"] is None
