@@ -154,6 +154,8 @@ An export is the folder that holds `content/`, and `redirects.json`, `relations.
 
 A site that is only a copy of its export (one being tried out before it goes live, say) can have the export win everywhere: `deploy(..., reset=True)`. Pages made on the site are deleted, pages deleted on the site are made again, and every page changed on the site since the last deploy is taken back from the export. The report lists what a reset undid under `reset`, and a caller's `review_changeset` sees the deletions as `site_only`.
 
+A site can hold its export inside one container rather than at its root, such as a multilingual site's language folder: `deploy(..., under="en")` applies both exports inside it, as `import_delta`'s `under` does. Nothing outside the container is looked at, not even by a reset. `keep=["en/assets"]` names paths a reset leaves alone, with everything they hold.
+
 ## Upstream
 
 Most of this belongs in plone.exportimport: importing only some paths, deleting and moving items, and a plan of what an import would change. The intent is to offer those there in small pieces, and for this package to shrink to what is left.
