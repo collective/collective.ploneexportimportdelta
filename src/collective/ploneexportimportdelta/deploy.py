@@ -56,6 +56,21 @@ def _redirects(export: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
+def _held_elsewhere(site, creates: dict[str, dict]) -> list[tuple[str, str]]:
+    """Each item to be made whose UID the site already holds at another path:
+    (where it would be made, where the site holds it), sorted."""
+    by_uid = {data["UID"]: rel for rel, data in creates.items() if data.get("UID")}
+    if not by_uid:
+        return []
+    prefix = "/".join(site.getPhysicalPath())
+    held = []
+    for brain in site.portal_catalog.unrestrictedSearchResults(UID=list(by_uid)):
+        path = brain.getPath()[len(prefix) :].strip("/")
+        if path != by_uid[brain.UID]:
+            held.append((by_uid[brain.UID], path))
+    return sorted(held)
+
+
 def deploy(
     site,
     previous: Path,
@@ -72,6 +87,7 @@ def deploy(
     whole_metadata: bool = False,
     under: str | None = None,
     keep: Iterable[str] = (),
+    at_root: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Apply what `new` changed against `previous`; a dry run (everything runs,
     then is aborted) unless `commit`. `report["apply"]["committed"]` says
@@ -98,6 +114,13 @@ def deploy(
 
     keep: site paths a reset leaves alone, and all they hold: not deleted,
     not made again, not taken back (a folder that is not the export's).
+
+    at_root: with `under`, the export's top-level paths whose items stay at
+    the site root (a multilingual site's shared templates): applied, reset
+    and checked there, the rest under the container.
+
+    An item to be made whose UID the site already holds, elsewhere, refuses
+    the deploy: made again it would be a second object with that UID.
     """
     options = {
         "previous_id": previous_id,
@@ -110,8 +133,11 @@ def deploy(
         "with_relations": with_relations,
         "whole_metadata": whole_metadata,
         "keep": [path.strip("/") for path in keep],
+        "at_root": [path.strip("/") for path in at_root],
     }
     if under is None:
+        if options["at_root"]:
+            raise DeployRefused("at_root needs under: it names what stays outside it")
         return _deploy(site, Path(previous), Path(new), under=None, **options)
     under = under.strip("/")
     obj = site.unrestrictedTraverse(under, None)
@@ -125,8 +151,10 @@ def deploy(
     try:
         return _deploy(
             site,
-            export_under(Path(previous), work / "previous", container, site_path),
-            export_under(Path(new), work / "new", container, site_path),
+            export_under(
+                Path(previous), work / "previous", container, site_path, at_root
+            ),
+            export_under(Path(new), work / "new", container, site_path, at_root),
             under=under,
             **options,
         )
@@ -150,10 +178,17 @@ def _deploy(  # noqa: C901
     whole_metadata: bool,
     under: str | None,
     keep: list[str],
+    at_root: list[str],
 ) -> dict[str, Any]:
     def looked_at(rel: str) -> bool:
-        """Inside the container (the whole site without one), and not kept."""
-        inside = under is None or rel == under or rel.startswith(under + "/")
+        """Inside the container (the whole site without one) or in what stays
+        at its root, and not kept."""
+        inside = (
+            under is None
+            or rel == under
+            or rel.startswith(under + "/")
+            or rel.split("/", 1)[0] in at_root
+        )
         kept = any(rel == path or rel.startswith(path + "/") for path in keep)
         return inside and not kept
 
@@ -228,6 +263,12 @@ def _deploy(  # noqa: C901
         _redirects(Path(previous)),
         "/".join(site.getPhysicalPath()),
     )
+    held = _held_elsewhere(site, {rel: new_tree[rel] for rel in plan.creates})
+    if held:
+        raise DeployRefused(
+            "would make again what the site holds elsewhere, under the same UID: "
+            + ", ".join(f"{rel} (held at {path})" for rel, path in held)
+        )
     plan.base_tid = site._p_jar.db().storage.lastTransaction().hex()
     changeset = plan.to_changeset()
     if reset:

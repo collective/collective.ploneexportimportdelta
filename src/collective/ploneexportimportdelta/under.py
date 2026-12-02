@@ -14,6 +14,7 @@ import_delta refuses.
 from __future__ import annotations
 
 from .classify import SITE_ROOT
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 from typing import NamedTuple
@@ -35,13 +36,30 @@ def _under(container: Container, path: str) -> str:
     return f"/{container.rel}" + ("" if path in ("", "/") else path)
 
 
-def _root_to_container(out: Path, container: Container) -> None:
+def _top(path: str) -> str:
+    """An export path's first segment ('/templates/footer' -> 'templates')."""
+    return path.strip("/").split("/", 1)[0]
+
+
+def _kept_at_root(content: Path, at_root: frozenset[str]) -> set[Path]:
+    """The data.json files of the items that stay at the site root."""
+    kept = set()
+    for data_file in content.glob("*/data.json"):
+        if _top(json.loads(data_file.read_text()).get("@id", "")) in at_root:
+            kept.add(data_file)
+    return kept
+
+
+def _root_to_container(out: Path, container: Container, kept: set[Path]) -> None:
     """The export's site root becomes the container: its directory, its
-    metadata entries and every reference to its UID."""
+    metadata entries and every reference to its UID, but in the items that
+    stay at the site root, whose parent is still the site."""
     content = out / "content"
     root_dir = content / SITE_ROOT
     site_uid = json.loads((root_dir / "data.json").read_text())["UID"]
     for json_file in out.rglob("*.json"):
+        if json_file in kept:
+            continue
         text = json_file.read_text()
         if site_uid in text:
             json_file.write_text(text.replace(site_uid, container.uid))
@@ -66,10 +84,13 @@ def _root_to_container(out: Path, container: Container) -> None:
     root_file.write_text(json.dumps(root))
 
 
-def _items_under(content: Path, container: Container, skip: str | None) -> None:
-    """Every item's path (and its parent's) inside the container."""
+def _items_under(
+    content: Path, container: Container, skip: str | None, kept: set[Path]
+) -> None:
+    """Every item's path (and its parent's) inside the container, but those
+    that stay at the site root."""
     for data_file in content.glob("*/data.json"):
-        if data_file.parent.name == skip:
+        if data_file.parent.name == skip or data_file in kept:
             continue
         data = json.loads(data_file.read_text())
         data["@id"] = _under(container, data["@id"])
@@ -79,9 +100,14 @@ def _items_under(content: Path, container: Container, skip: str | None) -> None:
 
 
 def _redirects_under(
-    redirects_file: Path, container: Container, site_path: str
+    redirects_file: Path,
+    container: Container,
+    site_path: str,
+    at_root: frozenset[str],
 ) -> None:
     def inside(path: str) -> str:
+        if path.startswith(site_path + "/") and _top(path[len(site_path) :]) in at_root:
+            return path
         if path == site_path:
             return f"{site_path}/{container.rel}"
         if path.startswith(site_path + "/"):
@@ -94,17 +120,29 @@ def _redirects_under(
     )
 
 
-def export_under(export: Path, out: Path, container: Container, site_path: str) -> Path:
+def export_under(
+    export: Path,
+    out: Path,
+    container: Container,
+    site_path: str,
+    at_root: Iterable[str] = (),
+) -> Path:
     """Copy `export` to `out`, rewritten to apply inside `container`; returns
-    `out`. The export itself is left as it is."""
+    `out`. The export itself is left as it is.
+
+    at_root: top-level paths of the export (e.g. "templates") whose items stay
+    at the site root, as they are: what the site keeps there for every
+    container (a multilingual site's shared folders)."""
+    at_root = frozenset(path.strip("/") for path in at_root)
     shutil.copytree(export, out)
+    kept = _kept_at_root(out / "content", at_root)
     has_root = (out / "content" / SITE_ROOT).exists()
     if has_root:
-        _root_to_container(out, container)
+        _root_to_container(out, container, kept)
     # The site root, already the container, keeps its path.
-    _items_under(out / "content", container, container.uid if has_root else None)
+    _items_under(out / "content", container, container.uid if has_root else None, kept)
     if (out / "redirects.json").exists():
-        _redirects_under(out / "redirects.json", container, site_path)
+        _redirects_under(out / "redirects.json", container, site_path, at_root)
     return out
 
 
