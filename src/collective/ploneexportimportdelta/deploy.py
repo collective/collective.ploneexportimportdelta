@@ -21,14 +21,19 @@ from .deployed import changed_since
 from .deployed import deployed
 from .deployed import on_site
 from .deployed import record
+from .under import Container
+from .under import export_under
 from collections.abc import Callable
 from collections.abc import Iterable
 from DateTime import DateTime
 from pathlib import Path
+from plone import api
 from typing import Any
 
 import json
 import logging
+import shutil
+import tempfile
 
 
 logger = logging.getLogger(__name__)
@@ -51,7 +56,7 @@ def _redirects(export: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def deploy(  # noqa: C901
+def deploy(
     site,
     previous: Path,
     new: Path,
@@ -65,6 +70,8 @@ def deploy(  # noqa: C901
     ignored_fields: frozenset[str] = frozenset(),
     with_relations: bool = True,
     whole_metadata: bool = False,
+    under: str | None = None,
+    keep: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Apply what `new` changed against `previous`; a dry run (everything runs,
     then is aborted) unless `commit`. `report["apply"]["committed"]` says
@@ -83,7 +90,73 @@ def deploy(  # noqa: C901
 
     review_changeset: the caller's look at the change-set before anything is
     applied; its return value goes in report["review"]. It refuses by raising.
+
+    under: a container's path in the site (e.g. "en"): both exports are
+    applied inside it as if it were their site (see `under.py`). The plan's
+    paths are the site's, and nothing outside the container is looked at, by
+    the reset or by the check for changes made on the site.
+
+    keep: site paths a reset leaves alone, and all they hold: not deleted,
+    not made again, not taken back (a folder that is not the export's).
     """
+    options = {
+        "previous_id": previous_id,
+        "new_id": new_id,
+        "commit": commit,
+        "overwrite": overwrite,
+        "reset": reset,
+        "review_changeset": review_changeset,
+        "ignored_fields": ignored_fields,
+        "with_relations": with_relations,
+        "whole_metadata": whole_metadata,
+        "keep": [path.strip("/") for path in keep],
+    }
+    if under is None:
+        return _deploy(site, Path(previous), Path(new), under=None, **options)
+    under = under.strip("/")
+    obj = site.unrestrictedTraverse(under, None)
+    if obj is None or not getattr(obj.aq_base, "isPrincipiaFolderish", False):
+        raise DeployRefused(f"under {under!r}: the site has no such container")
+    container = Container(
+        under, api.content.get_uuid(obj), obj.getId(), obj.portal_type
+    )
+    site_path = "/".join(site.getPhysicalPath())
+    work = Path(tempfile.mkdtemp(prefix="deploy-under-"))
+    try:
+        return _deploy(
+            site,
+            export_under(Path(previous), work / "previous", container, site_path),
+            export_under(Path(new), work / "new", container, site_path),
+            under=under,
+            **options,
+        )
+    finally:
+        shutil.rmtree(work)
+
+
+def _deploy(  # noqa: C901
+    site,
+    previous: Path,
+    new: Path,
+    *,
+    previous_id: str,
+    new_id: str,
+    commit: bool,
+    overwrite: Iterable[str],
+    reset: bool,
+    review_changeset: Callable[[dict[str, Any]], Any] | None,
+    ignored_fields: frozenset[str],
+    with_relations: bool,
+    whole_metadata: bool,
+    under: str | None,
+    keep: list[str],
+) -> dict[str, Any]:
+    def looked_at(rel: str) -> bool:
+        """Inside the container (the whole site without one), and not kept."""
+        inside = under is None or rel == under or rel.startswith(under + "/")
+        kept = any(rel == path or rel.startswith(path + "/") for path in keep)
+        return inside and not kept
+
     record_now = deployed(site)
     if record_now is None:
         raise DeployRefused(
@@ -109,7 +182,9 @@ def deploy(  # noqa: C901
     report: dict[str, Any] = {}
     taken_back: list[str] = []
     if reset:
-        site_rels = all_rels(site)
+        # The container holds the export: never the site's own, whether or not
+        # the export has a root that becomes it.
+        site_rels = {rel for rel in all_rels(site) if looked_at(rel) and rel != under}
         site_only = _topmost(site_rels - set(new_tree) - set(previous_tree))
         plan.deletes += [rel for rel in site_only if rel not in plan.deletes]
         arriving = {*plan.creates, *plan.updates, *(m.dst for m in plan.moves)}
@@ -123,7 +198,9 @@ def deploy(  # noqa: C901
                 if rel in bucket:
                     bucket.remove(rel)
             plan.creates.append(rel)
-        taken_back = sorted(changed_since(site, since) & set(new_tree))
+        taken_back = sorted(
+            rel for rel in changed_since(site, since) & set(new_tree) if looked_at(rel)
+        )
         report["reset"] = {
             "since": record_now["at"],
             "site_only": site_only,

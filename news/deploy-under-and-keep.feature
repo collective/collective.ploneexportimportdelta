@@ -1,0 +1,1 @@
+`deploy` takes `under`, the container a site holds its export in (as `import_delta` does), and `keep`, paths a reset leaves alone: nothing outside the container, or kept, is deleted, made again or taken back. @djay
