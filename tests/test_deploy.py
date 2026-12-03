@@ -297,3 +297,37 @@ def test_an_item_with_no_workflow_has_no_review_state(site):
         api.content.create(portal, "Link", id="link", remoteUrl="https://example.com")
     transaction.commit()
     assert on_site(portal, {"link"})["link"]["review_state"] is None
+
+
+def with_settings(export: Path, settings: dict) -> Path:
+    (export / "site-settings.json").write_text(json.dumps(settings))
+    return export
+
+
+LANGUAGES = "plone.available_languages"
+
+
+def test_the_export_s_site_settings_are_set(site, tmp_path):
+    portal, first = site
+    new = with_settings(second(tmp_path), {LANGUAGES: ["en", "de"]})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["site_settings"] == {
+        LANGUAGES: {"before": ["en"], "after": ["en", "de"]}
+    }
+    transaction.begin()
+    assert api.portal.get_registry_record(LANGUAGES) == ["en", "de"]
+
+
+def test_a_setting_the_site_keeps_is_left_alone(site, tmp_path):
+    """A setting the site owns, not its export (a multilingual site's
+    languages, which its own setup chose), is neither set nor reported."""
+    portal, first = site
+    with api.env.adopt_roles(["Manager"]):
+        api.portal.set_registry_record(LANGUAGES, ["en", "fr"])
+    transaction.commit()
+    new = with_settings(second(tmp_path), {LANGUAGES: ["en", "de"]})
+    report = run(portal, first, new, commit=True, keep_settings=[LANGUAGES])
+    assert report["apply"]["committed"] is True, report
+    assert report["apply"]["site_settings"] == "unchanged"
+    transaction.begin()
+    assert api.portal.get_registry_record(LANGUAGES) == ["en", "fr"]

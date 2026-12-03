@@ -88,6 +88,7 @@ def deploy(
     under: str | None = None,
     keep: Iterable[str] = (),
     at_root: Iterable[str] = (),
+    keep_settings: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Apply what `new` changed against `previous`; a dry run (everything runs,
     then is aborted) unless `commit`. `report["apply"]["committed"]` says
@@ -119,6 +120,9 @@ def deploy(
     the site root (a multilingual site's shared templates): applied, reset
     and checked there, the rest under the container.
 
+    keep_settings: registry records in the export's site-settings.json that
+    the site keeps as it has them (a multilingual site's languages).
+
     An item to be made whose UID the site already holds, elsewhere, refuses
     the deploy: made again it would be a second object with that UID.
     """
@@ -134,6 +138,7 @@ def deploy(
         "whole_metadata": whole_metadata,
         "keep": [path.strip("/") for path in keep],
         "at_root": [path.strip("/") for path in at_root],
+        "keep_settings": list(keep_settings),
     }
     if under is None:
         if options["at_root"]:
@@ -179,6 +184,7 @@ def _deploy(  # noqa: C901
     under: str | None,
     keep: list[str],
     at_root: list[str],
+    keep_settings: list[str],
 ) -> dict[str, Any]:
     def looked_at(rel: str) -> bool:
         """Inside the container (the whole site without one) or in what stays
@@ -297,5 +303,6 @@ def _deploy(  # noqa: C901
         with_relations=with_relations,
         whole_metadata=whole_metadata,
         before_commit=lambda: record(site, new_id),
+        keep_settings=keep_settings,
     )
     return report
