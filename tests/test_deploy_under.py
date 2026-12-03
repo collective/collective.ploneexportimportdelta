@@ -244,3 +244,22 @@ def test_an_item_whose_uid_the_site_holds_elsewhere_is_refused(
         run(portal, first, first, commit=True, reset=True, under="en")
     transaction.begin()
     assert "templates" not in portal["en"]
+
+
+def test_a_setting_the_site_keeps_is_left_alone_under_the_container(site, tmp_path):
+    """A multilingual site's languages are its own setup's, whatever the
+    export applied inside one language's folder says."""
+    portal, first = site
+    languages = "plone.available_languages"
+    with api.env.adopt_roles(["Manager"]):
+        api.portal.set_registry_record(languages, ["en", "fr"])
+    transaction.commit()
+    new = second(tmp_path)
+    (new / "site-settings.json").write_text(
+        '{"plone.available_languages": ["en", "de"]}'
+    )
+    report = run(portal, first, new, commit=True, under="en", keep_settings=[languages])
+    assert report["apply"]["committed"] is True, report
+    assert report["apply"]["site_settings"] == "unchanged"
+    transaction.begin()
+    assert api.portal.get_registry_record(languages) == ["en", "fr"]

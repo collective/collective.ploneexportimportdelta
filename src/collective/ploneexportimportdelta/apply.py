@@ -29,6 +29,7 @@ from plone.exportimport.importers.content import ContentImporter
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.relationhelper import restore_relations
 from collections.abc import Callable
+from collections.abc import Iterable
 from typing import Any
 from zope.component import getUtility
 from zope.component.hooks import site as site_hook
@@ -127,7 +128,9 @@ def apply_review_states(
     report["review_state"] = done
 
 
-def apply_site_settings(dist_content_dir, report: dict[str, Any]) -> None:
+def apply_site_settings(
+    dist_content_dir, report: dict[str, Any], keep: Iterable[str] = ()
+) -> None:
     """Set the site's registry records from the layout's site-settings.json.
 
     Content alone does not carry the site-wide settings it depends on: a
@@ -141,6 +144,10 @@ def apply_site_settings(dist_content_dir, report: dict[str, Any]) -> None:
     truth. A value the registry rejects raises (set_registry_record validates).
     The report gives each record's value before and after, so a dry run shows
     what would change.
+
+    ``keep`` names records the site owns rather than its export (a
+    multilingual site's languages, which its own setup chose): they are left
+    as the site has them.
     """
     settings_file = Path(dist_content_dir).parent / "site-settings.json"
     if not settings_file.exists():
@@ -148,7 +155,10 @@ def apply_site_settings(dist_content_dir, report: dict[str, Any]) -> None:
         return
     settings = json.loads(settings_file.read_text())
     changes: dict[str, Any] = {}
+    kept = set(keep)
     for name, value in settings.items():
+        if name in kept:
+            continue
         before = api.portal.get_registry_record(name)
         if before != value:
             api.portal.set_registry_record(name, value)
@@ -481,6 +491,7 @@ def apply_changeset(
     ignore_clobber_warnings: bool = False,
     whole_metadata: bool = False,
     before_commit: Callable[[], None] | None = None,
+    keep_settings: Iterable[str] = (),
 ) -> dict[str, Any]:
     """``before_commit``: called after the last write and before the commit,
     in the same transaction (a deploy records its export there).
@@ -574,7 +585,7 @@ def apply_changeset(
         apply_review_states(site, cs, dist_content_dir, report, dir_for=dir_for)
         # Site-wide registry settings the content depends on (the translate
         # languages); every run, like relations — the file is the truth.
-        apply_site_settings(dist_content_dir, report)
+        apply_site_settings(dist_content_dir, report, keep_settings)
         # Relations after upserts (any newly-created endpoints now exist) and
         # decoupled from the change-set: relations.json is the source of truth,
         # re-applied idempotently every deploy (cheap — skips already-correct).
