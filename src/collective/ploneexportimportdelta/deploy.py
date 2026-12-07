@@ -246,10 +246,14 @@ def _deploy(  # noqa: C901
         })
         plan.deletes += [rel for rel in site_only if rel not in plan.deletes]
         arriving = {*plan.creates, *plan.updates, *(m.dst for m in plan.moves)}
+        # The container is the export's root, left out of site_rels above:
+        # it is there (deploy checked), so it is never missing.
         missing = sorted(
             rel
             for rel in set(new_tree) & set(previous_tree)
-            if rel not in site_rels and rel != SITE_ROOT and rel not in arriving
+            if rel not in site_rels
+            and rel not in (SITE_ROOT, under)
+            and rel not in arriving
         )
         for rel in missing:
             for bucket in (plan.noops, plan.states):
