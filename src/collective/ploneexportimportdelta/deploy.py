@@ -88,6 +88,7 @@ def deploy(
     under: str | None = None,
     keep: Iterable[str] = (),
     at_root: Iterable[str] = (),
+    shared: Iterable[str] = (),
     keep_settings: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Apply what `new` changed against `previous`; a dry run (everything runs,
@@ -120,6 +121,12 @@ def deploy(
     the site root (a multilingual site's shared templates): applied, reset
     and checked there, the rest under the container.
 
+    shared: site paths that hold both the export's items and the site's own
+    (a language's folder: the pages people translated, in the export, and
+    the site's machine translations of the rest). A reset deletes nothing
+    there that neither export has; the export's items there are applied,
+    made again and taken back as anywhere else.
+
     keep_settings: registry records in the export's site-settings.json that
     the site keeps as it has them (a multilingual site's languages).
 
@@ -138,6 +145,7 @@ def deploy(
         "whole_metadata": whole_metadata,
         "keep": [path.strip("/") for path in keep],
         "at_root": [path.strip("/") for path in at_root],
+        "shared": [path.strip("/") for path in shared],
         "keep_settings": list(keep_settings),
     }
     if under is None:
@@ -184,6 +192,7 @@ def _deploy(  # noqa: C901
     under: str | None,
     keep: list[str],
     at_root: list[str],
+    shared: list[str],
     keep_settings: list[str],
 ) -> dict[str, Any]:
     def looked_at(rel: str) -> bool:
@@ -197,6 +206,10 @@ def _deploy(  # noqa: C901
         )
         kept = any(rel == path or rel.startswith(path + "/") for path in keep)
         return inside and not kept
+
+    def the_site_s(rel: str) -> bool:
+        """In a shared folder: what the site holds there is its own."""
+        return any(rel == path or rel.startswith(path + "/") for path in shared)
 
     record_now = deployed(site)
     if record_now is None:
@@ -226,7 +239,11 @@ def _deploy(  # noqa: C901
         # The container holds the export: never the site's own, whether or not
         # the export has a root that becomes it.
         site_rels = {rel for rel in all_rels(site) if looked_at(rel) and rel != under}
-        site_only = _topmost(site_rels - set(new_tree) - set(previous_tree))
+        site_only = _topmost({
+            rel
+            for rel in site_rels - set(new_tree) - set(previous_tree)
+            if not the_site_s(rel)
+        })
         plan.deletes += [rel for rel in site_only if rel not in plan.deletes]
         arriving = {*plan.creates, *plan.updates, *(m.dst for m in plan.moves)}
         missing = sorted(
