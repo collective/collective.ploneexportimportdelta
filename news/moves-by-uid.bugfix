@@ -1,0 +1,1 @@
+A move of an item under a folder moved before it is made: the item is found by its UID, not the path it had. Two items swapping ids swap; a move onto an item that stays is refused.

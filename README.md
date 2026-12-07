@@ -31,6 +31,8 @@ Nothing on the site is serialized or compared with the export. What changed come
 | gone | deleted |
 | same UID at a new path | moved, with a redirect from the old path |
 
+Each item at a new path is moved, those under a moved folder too: an item whose id changes there is found by its UID. Items may swap paths; a move onto an item that stays is refused.
+
 Fields that are not content (modification dates, versions, workflow history, what the importer itself stamps) are left out of the compare. So are values that only spell "unset" differently: `null`, `""`, `[]`.
 
 Of the items a deploy writes, it refuses (lists under `conflicts`, writes nothing) any that an editor changed on the site since the last deploy:
