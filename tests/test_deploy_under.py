@@ -168,6 +168,37 @@ def test_an_export_s_site_root_is_the_container(functional, tmp_path):
     assert "added" in portal["en"]
 
 
+def test_an_unchanged_site_root_is_not_missing_from_the_container(
+    functional, tmp_path
+):
+    """The container is the export's root, so a reset never finds it missing,
+    whether or not the root changed: one the exports agree on is left as it
+    is, not made again."""
+    portal = functional["portal"]
+    root = {
+        "@id": "/plone",
+        "@type": "Plone Site",
+        "UID": "1" * 32,
+        "id": "plone",
+        "title": "Home",
+    }
+    first = write_export(tmp_path / "first", [KEPT])
+    write_site_root(first, root)
+    new = write_export(tmp_path / "new", [KEPT, ADDED])
+    write_site_root(new, root)
+    with api.env.adopt_roles(["Manager"]):
+        api.content.create(portal, "Document", id="en", title="English")
+    transaction.commit()
+    with api.env.adopt_roles(["Manager"]):
+        import_delta(portal, first, deletes=[], counter=None, under="en")
+        record(portal, "first")
+    transaction.commit()
+    report = run(portal, first, new, commit=False, reset=True, under="en")
+    assert report["reset"]["missing"] == []
+    assert report["plan"]["creates"] == ["en/added"]
+    assert "en" not in report["plan"]["updates"]
+
+
 # What stays at the site root while the rest goes under the container: a
 # multilingual site keeps its shared, language-neutral folders (templates,
 # say) there. `at_root` names them by their top-level path.
