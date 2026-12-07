@@ -168,9 +168,7 @@ def test_an_export_s_site_root_is_the_container(functional, tmp_path):
     assert "added" in portal["en"]
 
 
-def test_an_unchanged_site_root_is_not_missing_from_the_container(
-    functional, tmp_path
-):
+def test_an_unchanged_site_root_is_not_missing_from_the_container(functional, tmp_path):
     """The container is the export's root, so a reset never finds it missing,
     whether or not the root changed: one the exports agree on is left as it
     is, not made again."""
