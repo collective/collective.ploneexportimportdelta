@@ -50,9 +50,11 @@ def site(functional, tmp_path):
     return portal, first
 
 
-def run(portal, previous, new, **kw):
+def run(portal, previous, new, *, previous_id="first", new_id="second", **kw):
     with api.env.adopt_roles(["Manager"]):
-        return deploy(portal, previous, new, previous_id="first", new_id="second", **kw)
+        return deploy(
+            portal, previous, new, previous_id=previous_id, new_id=new_id, **kw
+        )
 
 
 def test_it_applies_inside_the_container(site, tmp_path):
@@ -292,3 +294,57 @@ def test_a_setting_the_site_keeps_is_left_alone_under_the_container(site, tmp_pa
     assert report["apply"]["site_settings"] == "unchanged"
     transaction.begin()
     assert api.portal.get_registry_record(languages) == ["en", "fr"]
+
+
+# A folder at the root that both the export and the site put items in (a
+# language's folder: the export's pages a person translated, and the site's
+# own translations of the rest). `shared` names it: a reset applies, makes
+# again and takes back the export's items there, and leaves the site's.
+
+HAND = {**page("fr/hand", "À la main", "9" * 32), "id": "hand"}
+
+
+def test_a_reset_leaves_the_site_s_own_items_in_a_shared_folder(site, tmp_path):
+    portal, first = site
+    new = write_export(tmp_path / "new", [KEPT, CHANGED, HAND])
+    report = run(
+        portal,
+        first,
+        new,
+        commit=True,
+        reset=True,
+        under="en",
+        at_root=["fr"],
+        shared=["fr"],
+    )
+    assert report["apply"]["committed"] is True, report
+    assert report["plan"]["creates"] == ["fr/hand"]
+    assert report["reset"]["site_only"] == []
+    transaction.begin()
+    assert portal["fr"]["hand"].title == "À la main"
+    assert portal["fr"]["page"].title == "Une page"
+    assert portal["fr"].title == "French"
+
+
+def test_a_reset_takes_back_a_change_to_the_export_s_item_in_a_shared_folder(
+    site, tmp_path
+):
+    portal, first = site
+    new = write_export(tmp_path / "new", [KEPT, CHANGED, HAND])
+    options = {"reset": True, "under": "en", "at_root": ["fr"], "shared": ["fr"]}
+    run(portal, first, new, commit=True, **options)
+    transaction.begin()
+    with api.env.adopt_roles(["Manager"]):
+        portal["fr"]["hand"].title = "Changed on the site"
+        portal["fr"]["hand"].reindexObject()
+        api.content.create(portal["fr"], "Document", id="mine", title="Mine")
+    transaction.commit()
+    report = run(
+        portal, new, new, previous_id="second", new_id="third", commit=True, **options
+    )
+    assert report["apply"]["committed"] is True, report
+    assert report["reset"]["changed_on_site"] == ["fr/hand"]
+    assert report["reset"]["site_only"] == []
+    transaction.begin()
+    assert portal["fr"]["hand"].title == "À la main"
+    assert portal["fr"]["mine"].title == "Mine"
