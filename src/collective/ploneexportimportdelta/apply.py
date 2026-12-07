@@ -396,9 +396,10 @@ def apply_moves(
         src = _source(site, m)
         if src is None:
             continue  # not on the site: nothing to move
-        if "/".join(src.getPhysicalPath()) == "/".join(
-            (*site.getPhysicalPath(), *m["dst"].split("/"))
-        ):
+        if "/".join(src.getPhysicalPath()) == "/".join((
+            *site.getPhysicalPath(),
+            *m["dst"].split("/"),
+        )):
             continue  # already at destination — idempotent
         parent_rel, new_id = split_id(m["dst"])
         target = _traverse(site, parent_rel) if parent_rel else site

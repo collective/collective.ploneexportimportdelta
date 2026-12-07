@@ -42,9 +42,13 @@ def test_a_rename_in_place_keeps_the_item_s_position(integration):
 
 
 def _folder_with(portal, folder_id: str, ids: tuple[str, ...]):
-    folder = api.content.create(container=portal, type="Document", id=folder_id, title=folder_id)
+    folder = api.content.create(
+        container=portal, type="Document", id=folder_id, title=folder_id
+    )
     return folder, {
-        name: api.content.create(container=folder, type="Document", id=name, title=name).UID()
+        name: api.content.create(
+            container=folder, type="Document", id=name, title=name
+        ).UID()
         for name in ids
     }
 
@@ -93,10 +97,14 @@ def test_two_items_swap_ids(integration):
 def test_a_move_onto_an_item_that_stays_is_refused(integration):
     portal = integration["portal"]
     with api.env.adopt_roles(["Manager"]):
-        folder, uids = _folder_with(portal, "folder", ("one", "two"))
+        _, uids = _folder_with(portal, "folder", ("one", "two"))
         with pytest.raises(LookupError, match="folder/two"):
             apply_moves(
                 portal,
-                ChangeSet(moves=[{"src": "folder/one", "dst": "folder/two", "uid": uids["one"]}]),
+                ChangeSet(
+                    moves=[
+                        {"src": "folder/one", "dst": "folder/two", "uid": uids["one"]}
+                    ]
+                ),
                 {},
             )
