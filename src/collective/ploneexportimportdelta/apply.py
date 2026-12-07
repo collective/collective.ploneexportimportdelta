@@ -367,6 +367,15 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
     }
 
 
+def _source(site, move: dict[str, str]):
+    """The item `move` moves. A change-set names each by the path the site had
+    before any move; an item under a folder moved before it is no longer
+    there, so one with a UID is found by it. None: it is not on the site."""
+    if move.get("uid"):
+        return api.content.get(UID=move["uid"])
+    return _traverse(site, move["src"])
+
+
 def apply_moves(
     site, cs: ChangeSet, report: dict[str, Any], early: bool = False
 ) -> None:
@@ -375,12 +384,22 @@ def apply_moves(
     path: at the new path before the move it would create a second object with
     the same UID). The early pass leaves a move into a container the upserts
     have yet to create to the late pass; one of those that must also be updated
-    is refused, never imported twice."""
+    is refused, never imported twice.
+
+    A destination held by an item that is moving too (two items swapping ids)
+    is freed first: that item goes to a temporary id, from which its own move
+    takes it. One held by an item that stays is refused."""
     done: list[str] = []
     updated = set(cs.updates)
+    moving = {m["uid"] for m in cs.moves if m.get("uid")}
     for m in cs.moves:
-        src = _traverse(site, m["src"])
+        src = _source(site, m)
         if src is None:
+            continue  # not on the site: nothing to move
+        if "/".join(src.getPhysicalPath()) == "/".join((
+            *site.getPhysicalPath(),
+            *m["dst"].split("/"),
+        )):
             continue  # already at destination — idempotent
         parent_rel, new_id = split_id(m["dst"])
         target = _traverse(site, parent_rel) if parent_rel else site
@@ -394,6 +413,14 @@ def apply_moves(
             continue
         if target is None:
             raise LookupError(f"move target parent missing for {m['dst']!r}")
+        held = target.get(new_id)
+        if held is not None:
+            if held.UID() not in moving:
+                raise LookupError(
+                    f"{m['src']!r} can't move to {m['dst']!r}: an item that "
+                    "stays is there"
+                )
+            api.content.rename(obj=held, new_id=f"{new_id}-moving-{held.UID()}")
         # A rename stays where it is in its folder: plone.api.content.move only
         # renames in place when `source.aq_parent is target`, and the target
         # traversed here is never that same wrapper, so a rename became a cut
