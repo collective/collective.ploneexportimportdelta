@@ -8,7 +8,7 @@ editor edits on untouched pages — alone:
   state           -> plone.api.content.transition (no re-import)
   move            -> plone.api.content.move (preserves UID + version history)
   delete          -> plone.api.content.delete
-  redirect        -> IRedirectionStorage (physical-path prefixed)
+  redirect        -> what the site lacks, via plone.exportimport (#28)
 
 ``dry_run=True`` runs every step then ``transaction.abort()`` — the real Plone
 code paths execute against real data but nothing is persisted, so it is safe to
@@ -25,14 +25,14 @@ from .changeset import split_id
 from pathlib import Path
 from plone import api
 from Acquisition import aq_base
-from plone.app.redirector.interfaces import IRedirectionStorage
+from plone.exportimport.utils.redirects import get_redirects
+from plone.exportimport.utils.redirects import set_redirects
 from plone.exportimport.importers.content import ContentImporter
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.relationhelper import restore_relations
 from collections.abc import Callable
 from collections.abc import Iterable
 from typing import Any
-from zope.component import getUtility
 from zope.component.hooks import site as site_hook
 
 import json
@@ -465,30 +465,42 @@ def _content_at(site, physical_path: str) -> bool:
 
 
 def apply_redirects(site, cs: ChangeSet, report: dict[str, Any]) -> None:
-    """Write each redirect the site lacks. Every deploy sends them all, so the
-    ones the site already has are counted, not listed."""
-    storage = getUtility(IRedirectionStorage)
-    done: list[str] = []
-    kept = 0
+    """Bring the site's redirects into step with the export's (#28): compare
+    them with what the site has (plone.exportimport's get_redirects), and set
+    only what it lacks (set_redirects). Compared with the site, never the
+    previous export, so a site whose store drifted is caught up.
+
+    A redirect the site holds with another target is kept, and reported: it
+    may be an editor's (and the deploy's own move and delete redirects never
+    replace one). None is written from where an item now is."""
+    site_has = get_redirects()
+    lacking: dict[str, str] = {}
+    written: list[str] = []
+    same = 0
+    differs: list[str] = []
     at_content: list[str] = []
     for old, new in cs.redirects:
-        old_p = _physical(site, old)
-        # Respect an existing (curated) redirect — e.g. a redirects.json entry
-        # points a consolidated page at its canonical target. Don't clobber
-        # that with the auto delete->parent default.
-        if storage.has_path(old_p):
-            kept += 1
+        old_p, new_p = _physical(site, old), _physical(site, new)
+        if old_p in site_has:
+            if site_has[old_p] == new_p:
+                same += 1
+            else:
+                differs.append(f"{old} -> {new}")
             continue
         # An old address a page has now: the page is served there, and the
         # redirect would only surface once the page was deleted.
         if _content_at(site, old_p):
             at_content.append(old)
             continue
-        storage.add(old_p, _physical(site, new))
-        done.append(f"{old} -> {new}")
-    report["redirect"] = done
-    if kept:
-        report["redirect_kept_existing"] = kept
+        lacking[old_p] = new_p
+        written.append(f"{old} -> {new}")
+    set_redirects(lacking)
+    report["redirect"] = written
+    if same:
+        # Every deploy sends them all: counted, not listed.
+        report["redirect_kept_existing"] = same
+    if differs:
+        report["redirect_site_differs"] = differs
     if at_content:
         report["redirect_skipped_content_there"] = at_content
 

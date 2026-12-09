@@ -365,7 +365,22 @@ def test_a_redirect_the_site_lacks_is_written_though_the_previous_export_had_it(
     assert stored(portal, "/en/old") == "/en/kept"
 
 
-def test_a_redirect_the_site_has_is_left_as_it_is(site, tmp_path):
+def test_a_redirect_the_site_has_is_counted_not_written_again(site, tmp_path):
+    portal, first = site
+    site_path = "/".join(portal.getPhysicalPath())
+    getUtility(IRedirectionStorage).add(f"{site_path}/old", f"{site_path}/kept")
+    transaction.commit()
+    new = with_redirects(second(tmp_path), portal, {"/old": "/kept"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    # Counted, not listed: every deploy finds them all again.
+    assert report["apply"]["redirect_kept_existing"] == 1
+    assert report["apply"]["redirect"] == []
+
+
+def test_a_redirect_the_site_holds_differently_is_kept_and_reported(site, tmp_path):
+    """It may be an editor's: the site's target stays, and the report says
+    the export's differs."""
     portal, first = site
     site_path = "/".join(portal.getPhysicalPath())
     getUtility(IRedirectionStorage).add(f"{site_path}/old", f"{site_path}/curated")
@@ -375,8 +390,18 @@ def test_a_redirect_the_site_has_is_left_as_it_is(site, tmp_path):
     assert report["apply"]["committed"] is True, report
     transaction.begin()
     assert stored(portal, "/old") == "/curated"
-    # Counted, not listed: every deploy finds them all again.
-    assert report["apply"]["redirect_kept_existing"] == 1
+    assert report["apply"]["redirect_site_differs"] == ["/old -> /kept"]
+
+
+def test_deploying_the_same_redirects_again_writes_nothing(site, tmp_path):
+    portal, first = site
+    new = with_redirects(second(tmp_path), portal, {"/en/old": "/en/kept"})
+    run(portal, first, new, commit=True)
+    again = run(
+        portal, new, new, previous_id="second", new_id="second-again", commit=True
+    )
+    assert again["apply"]["redirect"] == []
+    assert again["apply"]["redirect_kept_existing"] == 1
 
 
 def test_a_redirect_from_where_a_page_now_is_is_not_written(site, tmp_path):
