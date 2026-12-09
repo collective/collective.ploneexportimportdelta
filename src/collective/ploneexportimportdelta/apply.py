@@ -24,7 +24,6 @@ from .changeset import review_state_action
 from .changeset import split_id
 from pathlib import Path
 from plone import api
-from Acquisition import aq_base
 from plone.exportimport.utils.redirects import get_redirects
 from plone.exportimport.utils.redirects import set_redirects
 from plone.exportimport.importers.content import ContentImporter
@@ -448,61 +447,29 @@ def apply_deletes(site, cs: ChangeSet, report: dict[str, Any]) -> None:
     report["delete"] = done
 
 
-def _content_at(site, physical_path: str) -> bool:
-    """Whether an item is at this physical path, each step an item its
-    container holds: not one Zope's acquisition finds from there (an old
-    address /folder/page acquires the site's /page)."""
-    obj = site.getPhysicalRoot()
-    for step in physical_path.strip("/").split("/"):
-        get = getattr(aq_base(obj), "_getOb", None)
-        if get is None:
-            return False
-        child = get(step, None)
-        if child is None:
-            return False
-        obj = child.__of__(obj)
-    return True
-
-
 def apply_redirects(site, cs: ChangeSet, report: dict[str, Any]) -> None:
     """Bring the site's redirects into step with the export's (#28): compare
     them with what the site has (plone.exportimport's get_redirects), and set
-    only what it lacks (set_redirects). Compared with the site, never the
-    previous export, so a site whose store drifted is caught up.
-
-    A redirect the site holds with another target is kept, and reported: it
-    may be an editor's (and the deploy's own move and delete redirects never
-    replace one). None is written from where an item now is."""
+    only the ones it lacks (set_redirects), as the export gives them.
+    Compared with the site, never the previous export, so a site whose store
+    drifted is caught up. An address the site has a redirect for already is
+    left as it is."""
     site_has = get_redirects()
     lacking: dict[str, str] = {}
     written: list[str] = []
-    same = 0
-    differs: list[str] = []
-    at_content: list[str] = []
+    kept = 0
     for old, new in cs.redirects:
-        old_p, new_p = _physical(site, old), _physical(site, new)
+        old_p = _physical(site, old)
         if old_p in site_has:
-            if site_has[old_p] == new_p:
-                same += 1
-            else:
-                differs.append(f"{old} -> {new}")
+            kept += 1
             continue
-        # An old address a page has now: the page is served there, and the
-        # redirect would only surface once the page was deleted.
-        if _content_at(site, old_p):
-            at_content.append(old)
-            continue
-        lacking[old_p] = new_p
+        lacking[old_p] = _physical(site, new)
         written.append(f"{old} -> {new}")
     set_redirects(lacking)
     report["redirect"] = written
-    if same:
+    if kept:
         # Every deploy sends them all: counted, not listed.
-        report["redirect_kept_existing"] = same
-    if differs:
-        report["redirect_site_differs"] = differs
-    if at_content:
-        report["redirect_skipped_content_there"] = at_content
+        report["redirect_kept_existing"] = kept
 
 
 def _live_tid_hex(site) -> str:

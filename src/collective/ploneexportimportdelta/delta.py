@@ -164,7 +164,6 @@ def import_delta(
             Path(export),
             work / "export",
             Container(under, api.content.get_uuid(obj), obj.getId(), obj.portal_type),
-            "/".join(site.getPhysicalPath()),
         )
         return _import_delta(
             site,

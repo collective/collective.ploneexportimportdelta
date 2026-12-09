@@ -159,15 +159,12 @@ def deploy(
     container = Container(
         under, api.content.get_uuid(obj), obj.getId(), obj.portal_type
     )
-    site_path = "/".join(site.getPhysicalPath())
     work = Path(tempfile.mkdtemp(prefix="deploy-under-"))
     try:
         return _deploy(
             site,
-            export_under(
-                Path(previous), work / "previous", container, site_path, at_root
-            ),
-            export_under(Path(new), work / "new", container, site_path, at_root),
+            export_under(Path(previous), work / "previous", container, at_root),
+            export_under(Path(new), work / "new", container, at_root),
             under=under,
             **options,
         )
