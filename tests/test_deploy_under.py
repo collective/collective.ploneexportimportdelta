@@ -28,6 +28,7 @@ from test_deploy import write_export
 from plone.uuid.interfaces import IMutableUUID
 from test_import_under import write_site_root
 
+import json
 import pytest
 import transaction
 
@@ -348,3 +349,35 @@ def test_a_reset_takes_back_a_change_to_the_export_s_item_in_a_shared_folder(
     transaction.begin()
     assert portal["fr"]["hand"].title == "À la main"
     assert portal["fr"]["mine"].title == "Mine"
+
+
+def write_path_export(where, items: list[dict]):
+    """An export whose items' folders are named by their paths, one inside
+    another (`section/` and `section/child/`), as a layout may name them."""
+    content = where / "content"
+    for data in items:
+        folder = content / data["@id"].strip("/")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "data.json").write_text(json.dumps(data))
+    (content / "__metadata__.json").write_text(
+        json.dumps(
+            {"_data_files_": [f"{d['@id'].strip('/')}/data.json" for d in items]}
+        )
+    )
+    return where
+
+
+def test_a_nested_item_of_a_path_named_export_goes_inside_the_container(
+    site, tmp_path
+):
+    portal, first = site
+    section = {**page("section", "Section", "e" * 32), "@type": "Folder"}
+    child = {**page("child", "Child", "f" * 32), "@id": "/section/child"}
+    new = write_path_export(
+        tmp_path / "nested", [KEPT, CHANGED, REMOVED, section, child]
+    )
+    report = run(portal, first, new, commit=True, under="en")
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert portal["en"]["section"]["child"].title == "Child"
+    assert "section" not in portal
