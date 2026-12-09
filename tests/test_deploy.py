@@ -378,9 +378,8 @@ def test_a_redirect_the_site_has_is_counted_not_written_again(site, tmp_path):
     assert report["apply"]["redirect"] == []
 
 
-def test_a_redirect_the_site_holds_differently_is_kept_and_reported(site, tmp_path):
-    """It may be an editor's: the site's target stays, and the report says
-    the export's differs."""
+def test_a_redirect_the_site_has_with_another_target_is_left_as_it_is(site, tmp_path):
+    """The site has that address already: only what it lacks is written."""
     portal, first = site
     site_path = "/".join(portal.getPhysicalPath())
     getUtility(IRedirectionStorage).add(f"{site_path}/old", f"{site_path}/curated")
@@ -390,7 +389,8 @@ def test_a_redirect_the_site_holds_differently_is_kept_and_reported(site, tmp_pa
     assert report["apply"]["committed"] is True, report
     transaction.begin()
     assert stored(portal, "/old") == "/curated"
-    assert report["apply"]["redirect_site_differs"] == ["/old -> /kept"]
+    assert report["apply"]["redirect_kept_existing"] == 1
+    assert "redirect_site_differs" not in report["apply"]
 
 
 def test_deploying_the_same_redirects_again_writes_nothing(site, tmp_path):
@@ -404,23 +404,13 @@ def test_deploying_the_same_redirects_again_writes_nothing(site, tmp_path):
     assert again["apply"]["redirect_kept_existing"] == 1
 
 
-def test_a_redirect_from_where_a_page_now_is_is_not_written(site, tmp_path):
-    """An old address a page now has: the page is served there, and the
-    redirect would only surface if the page were deleted later."""
+def test_a_redirect_from_where_a_page_now_is_is_written_as_given(site, tmp_path):
+    """The delta does not judge the export's redirects: it writes what the
+    site lacks, wherever it points from."""
     portal, first = site
     new = with_redirects(second(tmp_path), portal, {"/kept": "/changed"})
     report = run(portal, first, new, commit=True)
     assert report["apply"]["committed"] is True, report
     transaction.begin()
-    assert stored(portal, "/kept") is None
-
-
-def test_a_redirect_is_written_where_only_acquisition_finds_a_page(site, tmp_path):
-    """/changed/kept is no page: Zope's acquisition finds the site's /kept
-    from inside /changed, but nothing is at that address."""
-    portal, first = site
-    new = with_redirects(second(tmp_path), portal, {"/changed/kept": "/added"})
-    report = run(portal, first, new, commit=True)
-    assert report["apply"]["committed"] is True, report
-    transaction.begin()
-    assert stored(portal, "/changed/kept") == "/added"
+    assert stored(portal, "/kept") == "/changed"
+    assert "redirect_skipped_content_there" not in report["apply"]
