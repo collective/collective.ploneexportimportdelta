@@ -286,9 +286,7 @@ def _deploy(  # noqa: C901
     plan.warnings = sorted(report["conflicts"])
 
     plan.redirects += layout_redirects(
-        _redirects(Path(new)),
-        _redirects(Path(previous)),
-        "/".join(site.getPhysicalPath()),
+        _redirects(Path(new)), "/".join(site.getPhysicalPath())
     )
     held = _held_elsewhere(site, {rel: new_tree[rel] for rel in plan.creates})
     if held:

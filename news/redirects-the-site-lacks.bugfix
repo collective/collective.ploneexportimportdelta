@@ -1,0 +1,1 @@
+A deploy writes every redirect in the export's redirects.json that the site lacks, not only those the previous export lacked: a site holding an older form of them (stored before its content moved under a container) never got the new ones. A redirect from where a page now is is not written, and the redirects the site already has are counted in the report, not listed.

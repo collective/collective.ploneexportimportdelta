@@ -24,6 +24,7 @@ from .changeset import review_state_action
 from .changeset import split_id
 from pathlib import Path
 from plone import api
+from Acquisition import aq_base
 from plone.app.redirector.interfaces import IRedirectionStorage
 from plone.exportimport.importers.content import ContentImporter
 from Products.CMFCore.utils import getToolByName
@@ -447,23 +448,49 @@ def apply_deletes(site, cs: ChangeSet, report: dict[str, Any]) -> None:
     report["delete"] = done
 
 
+def _content_at(site, physical_path: str) -> bool:
+    """Whether an item is at this physical path, each step an item its
+    container holds: not one Zope's acquisition finds from there (an old
+    address /folder/page acquires the site's /page)."""
+    obj = site.getPhysicalRoot()
+    for step in physical_path.strip("/").split("/"):
+        get = getattr(aq_base(obj), "_getOb", None)
+        if get is None:
+            return False
+        child = get(step, None)
+        if child is None:
+            return False
+        obj = child.__of__(obj)
+    return True
+
+
 def apply_redirects(site, cs: ChangeSet, report: dict[str, Any]) -> None:
+    """Write each redirect the site lacks. Every deploy sends them all, so the
+    ones the site already has are counted, not listed."""
     storage = getUtility(IRedirectionStorage)
     done: list[str] = []
-    kept: list[str] = []
+    kept = 0
+    at_content: list[str] = []
     for old, new in cs.redirects:
         old_p = _physical(site, old)
         # Respect an existing (curated) redirect — e.g. a redirects.json entry
         # points a consolidated page at its canonical target. Don't clobber
         # that with the auto delete->parent default.
         if storage.has_path(old_p):
-            kept.append(old)
+            kept += 1
+            continue
+        # An old address a page has now: the page is served there, and the
+        # redirect would only surface once the page was deleted.
+        if _content_at(site, old_p):
+            at_content.append(old)
             continue
         storage.add(old_p, _physical(site, new))
         done.append(f"{old} -> {new}")
     report["redirect"] = done
     if kept:
         report["redirect_kept_existing"] = kept
+    if at_content:
+        report["redirect_skipped_content_there"] = at_content
 
 
 def _live_tid_hex(site) -> str:
