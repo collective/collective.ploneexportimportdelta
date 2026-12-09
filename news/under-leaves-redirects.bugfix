@@ -1,0 +1,1 @@
+An export applied inside a container (`under`) has its redirects stored as it gives them, no longer moved under the container: they name the paths its maker meant, and a full import of the same export stores them the same way. @djay

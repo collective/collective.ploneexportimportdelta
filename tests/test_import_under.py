@@ -149,17 +149,20 @@ def test_a_container_the_site_lacks_fails(portal, tmp_path):
         deploy(portal, delta, under="no-such")
 
 
-def test_redirects_go_under_the_container(portal, tmp_path):
+def test_redirects_are_stored_as_the_export_gives_them(portal, tmp_path):
+    """Under a container, as without one: the export's redirects name the
+    paths its maker meant (a conversion that knows its pages go into a
+    language folder writes them there), and the delta does not move them."""
     delta = write_export(tmp_path / "delta", [])
     site_path = "/".join(portal.getPhysicalPath())
     (delta / "redirects.json").write_text(
-        json.dumps({f"{site_path}/old-name": f"{site_path}/changed"})
+        json.dumps({f"{site_path}/tree/old-name": f"{site_path}/tree/changed"})
     )
     deploy(portal, delta, under="tree")
     transaction.begin()
-    assert getUtility(IRedirectionStorage).get(f"{site_path}/tree/old-name") == (
-        f"{site_path}/tree/changed"
-    )
+    storage = getUtility(IRedirectionStorage)
+    assert storage.get(f"{site_path}/tree/old-name") == f"{site_path}/tree/changed"
+    assert storage.get(f"{site_path}/tree/tree/old-name") is None
 
 
 def test_the_export_on_disk_is_left_as_it_was(portal, tmp_path):

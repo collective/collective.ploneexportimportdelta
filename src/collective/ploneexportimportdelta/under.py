@@ -5,7 +5,8 @@ container: an item's `@id` `/about` becomes `/<under>/about`, and the
 export's site root becomes the container itself. The site root keeps its
 fields and blocks but takes the container's id, UID and type, and every
 reference to the export's site UID (a parent, a link, a metadata entry)
-names the container instead. Its redirects move under the container too.
+names the container instead. Its redirects are left as they are: they name
+the paths the export's maker meant, which the delta does not second-guess.
 
 `outside` lists what a change-set would do outside the container, which
 import_delta refuses.
@@ -100,32 +101,10 @@ def _items_under(
         data_file.write_text(json.dumps(data))
 
 
-def _redirects_under(
-    redirects_file: Path,
-    container: Container,
-    site_path: str,
-    at_root: frozenset[str],
-) -> None:
-    def inside(path: str) -> str:
-        if path.startswith(site_path + "/") and _top(path[len(site_path) :]) in at_root:
-            return path
-        if path == site_path:
-            return f"{site_path}/{container.rel}"
-        if path.startswith(site_path + "/"):
-            return f"{site_path}/{container.rel}{path[len(site_path) :]}"
-        raise ValueError(f"redirect outside the site {site_path}: {path}")
-
-    redirects = json.loads(redirects_file.read_text())
-    redirects_file.write_text(
-        json.dumps({inside(old): inside(new) for old, new in redirects.items()})
-    )
-
-
 def export_under(
     export: Path,
     out: Path,
     container: Container,
-    site_path: str,
     at_root: Iterable[str] = (),
 ) -> Path:
     """Copy `export` to `out`, rewritten to apply inside `container`; returns
@@ -142,8 +121,6 @@ def export_under(
         _root_to_container(out, container, kept)
     # The site root, already the container, keeps its path.
     _items_under(out / "content", container, container.uid if has_root else None, kept)
-    if (out / "redirects.json").exists():
-        _redirects_under(out / "redirects.json", container, site_path, at_root)
     return out
 
 
