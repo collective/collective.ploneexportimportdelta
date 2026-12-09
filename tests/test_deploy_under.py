@@ -360,16 +360,14 @@ def write_path_export(where, items: list[dict]):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "data.json").write_text(json.dumps(data))
     (content / "__metadata__.json").write_text(
-        json.dumps(
-            {"_data_files_": [f"{d['@id'].strip('/')}/data.json" for d in items]}
-        )
+        json.dumps({
+            "_data_files_": [f"{d['@id'].strip('/')}/data.json" for d in items]
+        })
     )
     return where
 
 
-def test_a_nested_item_of_a_path_named_export_goes_inside_the_container(
-    site, tmp_path
-):
+def test_a_nested_item_of_a_path_named_export_goes_inside_the_container(site, tmp_path):
     portal, first = site
     section = {**page("section", "Section", "e" * 32), "@type": "Folder"}
     child = {**page("child", "Child", "f" * 32), "@id": "/section/child"}
