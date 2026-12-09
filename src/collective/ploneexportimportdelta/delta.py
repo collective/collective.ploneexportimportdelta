@@ -207,7 +207,6 @@ def _import_delta(
     if redirects_file.exists():
         changeset["redirects"] = layout_redirects(
             json.loads(redirects_file.read_text()),
-            {},
             "/".join(site.getPhysicalPath()),
         )
     # The engine's own check that nothing changed while it was planned: here

@@ -319,12 +319,13 @@ def load_exportimport_tree(content_dir):
     return tree, dirs
 
 
-def layout_redirects(
-    disk_raw: dict[str, str], base_raw: dict[str, str], site_path: str
-) -> list[tuple[str, str]]:
-    """The layout's redirects.json entries the base did not already carry, as
-    site-relative (old, new) pairs for the change-set — apply_redirects adds
-    the physical prefix back, and keeps any redirect live already has.
+def layout_redirects(disk_raw: dict[str, str], site_path: str) -> list[tuple[str, str]]:
+    """The layout's redirects.json entries, as site-relative (old, new) pairs
+    for the change-set -- every one: apply_redirects adds the physical prefix
+    back and writes only what the site lacks. Sending only what the previous
+    export lacked assumed the site held the rest, and a site holding an older
+    form of them (from before its content moved under a container) never got
+    the new ones.
 
     `site_path` is the site's physical path; the conversion writes every entry
     under it (normalise_redirects). One that is not is a form nobody has
@@ -338,11 +339,7 @@ def layout_redirects(
             return path[len(site_path) :]
         raise ValueError(f"redirect outside the site {site_path}: {path}")
 
-    return [
-        (relative(old), relative(new))
-        for old, new in disk_raw.items()
-        if base_raw.get(old) != new
-    ]
+    return [(relative(old), relative(new)) for old, new in disk_raw.items()]
 
 
 # What a move itself changes: the item's path. Left out when asking whether a

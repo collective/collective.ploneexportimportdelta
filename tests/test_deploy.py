@@ -15,7 +15,9 @@ from collective.ploneexportimportdelta.deployed import deployed
 from collective.ploneexportimportdelta.deployed import record
 from pathlib import Path
 from plone import api
+from plone.app.redirector.interfaces import IRedirectionStorage
 from plone.exportimport.importers import get_importer
+from zope.component import getUtility
 
 import json
 import pytest
@@ -331,3 +333,94 @@ def test_a_setting_the_site_keeps_is_left_alone(site, tmp_path):
     assert report["apply"]["site_settings"] == "unchanged"
     transaction.begin()
     assert api.portal.get_registry_record(LANGUAGES) == ["en", "fr"]
+
+
+def with_redirects(export: Path, portal, redirects: dict) -> Path:
+    site_path = "/".join(portal.getPhysicalPath())
+    (export / "redirects.json").write_text(
+        json.dumps({site_path + old: site_path + new for old, new in redirects.items()})
+    )
+    return export
+
+
+def stored(portal, path):
+    site_path = "/".join(portal.getPhysicalPath())
+    target = getUtility(IRedirectionStorage).get(site_path + path)
+    return target[len(site_path) :] if target else None
+
+
+def test_a_redirect_the_site_lacks_is_written_though_the_previous_export_had_it(
+    site, tmp_path
+):
+    """The previous export carried it, but the site doesn't have it: an older
+    form of the redirect was stored (before the content moved under a
+    container), or the store was emptied. Each deploy writes every redirect
+    the site lacks."""
+    portal, first = site
+    with_redirects(first, portal, {"/en/old": "/en/kept"})
+    new = with_redirects(second(tmp_path), portal, {"/en/old": "/en/kept"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert stored(portal, "/en/old") == "/en/kept"
+
+
+def test_a_redirect_the_site_has_is_counted_not_written_again(site, tmp_path):
+    portal, first = site
+    site_path = "/".join(portal.getPhysicalPath())
+    getUtility(IRedirectionStorage).add(f"{site_path}/old", f"{site_path}/kept")
+    transaction.commit()
+    new = with_redirects(second(tmp_path), portal, {"/old": "/kept"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    # Counted, not listed: every deploy finds them all again.
+    assert report["apply"]["redirect_kept_existing"] == 1
+    assert report["apply"]["redirect"] == []
+
+
+def test_a_redirect_the_site_holds_differently_is_kept_and_reported(site, tmp_path):
+    """It may be an editor's: the site's target stays, and the report says
+    the export's differs."""
+    portal, first = site
+    site_path = "/".join(portal.getPhysicalPath())
+    getUtility(IRedirectionStorage).add(f"{site_path}/old", f"{site_path}/curated")
+    transaction.commit()
+    new = with_redirects(second(tmp_path), portal, {"/old": "/kept"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert stored(portal, "/old") == "/curated"
+    assert report["apply"]["redirect_site_differs"] == ["/old -> /kept"]
+
+
+def test_deploying_the_same_redirects_again_writes_nothing(site, tmp_path):
+    portal, first = site
+    new = with_redirects(second(tmp_path), portal, {"/en/old": "/en/kept"})
+    run(portal, first, new, commit=True)
+    again = run(
+        portal, new, new, previous_id="second", new_id="second-again", commit=True
+    )
+    assert again["apply"]["redirect"] == []
+    assert again["apply"]["redirect_kept_existing"] == 1
+
+
+def test_a_redirect_from_where_a_page_now_is_is_not_written(site, tmp_path):
+    """An old address a page now has: the page is served there, and the
+    redirect would only surface if the page were deleted later."""
+    portal, first = site
+    new = with_redirects(second(tmp_path), portal, {"/kept": "/changed"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert stored(portal, "/kept") is None
+
+
+def test_a_redirect_is_written_where_only_acquisition_finds_a_page(site, tmp_path):
+    """/changed/kept is no page: Zope's acquisition finds the site's /kept
+    from inside /changed, but nothing is at that address."""
+    portal, first = site
+    new = with_redirects(second(tmp_path), portal, {"/changed/kept": "/added"})
+    report = run(portal, first, new, commit=True)
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert stored(portal, "/changed/kept") == "/added"
