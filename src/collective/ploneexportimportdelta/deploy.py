@@ -85,6 +85,7 @@ def deploy(
     ignored_fields: frozenset[str] = frozenset(),
     with_relations: bool = True,
     whole_metadata: bool = False,
+    date_writes: bool = False,
     under: str | None = None,
     keep: Iterable[str] = (),
     at_root: Iterable[str] = (),
@@ -130,6 +131,12 @@ def deploy(
     keep_settings: registry records in the export's site-settings.json that
     the site keeps as it has them (a multilingual site's languages).
 
+    date_writes: each item the deploy writes is dated when it was written,
+    not with the export's date (the source site's): for a site that keeps
+    work made from its pages (their translations) up to date by modified
+    dates. Before the deploy records its time, so the next deploy takes none
+    of them for an editor's change.
+
     An item to be made whose UID the site already holds, elsewhere, refuses
     the deploy: made again it would be a second object with that UID.
     """
@@ -143,6 +150,7 @@ def deploy(
         "ignored_fields": ignored_fields,
         "with_relations": with_relations,
         "whole_metadata": whole_metadata,
+        "date_writes": date_writes,
         "keep": [path.strip("/") for path in keep],
         "at_root": [path.strip("/") for path in at_root],
         "shared": [path.strip("/") for path in shared],
@@ -189,6 +197,7 @@ def _deploy(  # noqa: C901
     ignored_fields: frozenset[str],
     with_relations: bool,
     whole_metadata: bool,
+    date_writes: bool,
     under: str | None,
     keep: list[str],
     at_root: list[str],
@@ -323,6 +332,7 @@ def _deploy(  # noqa: C901
         dir_for=new_dirs.__getitem__,
         with_relations=with_relations,
         whole_metadata=whole_metadata,
+        date_writes=date_writes,
         before_commit=lambda: record(site, new_id),
         keep_settings=keep_settings,
     )

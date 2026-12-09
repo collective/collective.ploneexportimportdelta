@@ -331,3 +331,65 @@ def test_a_setting_the_site_keeps_is_left_alone(site, tmp_path):
     assert report["apply"]["site_settings"] == "unchanged"
     transaction.begin()
     assert api.portal.get_registry_record(LANGUAGES) == ["en", "fr"]
+
+
+# A site that keeps translations (or anything else) of its pages up to date by
+# their modified dates needs a page the deploy writes to be dated when it was
+# written: the export carries the source site's date, often older than the
+# site's own work on it. `date_writes` dates each item the deploy writes now.
+
+OLD = "2020-01-01T00:00:00+00:00"
+
+
+def test_a_page_the_deploy_writes_keeps_the_export_s_date(site, tmp_path):
+    portal, first = site
+    changed = write_export(
+        tmp_path / "second", [KEPT, {**CHANGED, "title": "After", "modified": OLD}]
+    )
+    run(portal, first, changed, commit=True)
+    transaction.begin()
+    assert portal["changed"].modified().year() == 2020
+
+
+def test_date_writes_dates_a_page_the_deploy_writes_when_it_wrote_it(site, tmp_path):
+    portal, first = site
+    kept_before = portal["kept"].modified()
+    changed = write_export(
+        tmp_path / "second", [KEPT, {**CHANGED, "title": "After", "modified": OLD}]
+    )
+    report = run(portal, first, changed, commit=True, date_writes=True)
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    written = portal["changed"].modified()
+    assert written.year() > 2020
+    assert (
+        portal.portal_catalog.unrestrictedSearchResults(UID=CHANGED["UID"])[0].modified
+        == written
+    )
+    # What it didn't write keeps its date.
+    assert portal["kept"].modified() == kept_before
+
+
+def test_a_deploy_s_dated_writes_are_not_an_editor_s_on_the_next(site, tmp_path):
+    portal, first = site
+    changed = write_export(
+        tmp_path / "second", [KEPT, {**CHANGED, "title": "After", "modified": OLD}]
+    )
+    run(portal, first, changed, commit=True, date_writes=True)
+    third = write_export(
+        tmp_path / "third", [KEPT, {**CHANGED, "title": "After again", "modified": OLD}]
+    )
+    report = run(
+        portal,
+        write_export(
+            tmp_path / "again", [KEPT, {**CHANGED, "title": "After", "modified": OLD}]
+        ),
+        third,
+        previous_id="second",
+        new_id="third",
+        commit=True,
+        date_writes=True,
+    )
+    assert report["apply"]["committed"] is True, report
+    transaction.begin()
+    assert portal["changed"].title == "After again"

@@ -22,9 +22,11 @@ from .changeset import ChangeSet
 from .changeset import load_relations
 from .changeset import review_state_action
 from .changeset import split_id
+from DateTime import DateTime
 from pathlib import Path
 from plone import api
 from plone.app.redirector.interfaces import IRedirectionStorage
+from plone.app.uuid.utils import uuidToObject
 from plone.exportimport.importers.content import ContentImporter
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.relationhelper import restore_relations
@@ -62,6 +64,7 @@ def apply_upserts(
     report: dict[str, Any],
     dir_for=None,
     whole_metadata: bool = False,
+    date_writes: bool = False,
 ) -> None:
     rels = cs.upsert_rels()
     # The whole metadata is for state that is wrong on items which are NOT
@@ -85,6 +88,28 @@ def apply_upserts(
     importer.intermediate_commits = False
     msg = importer.import_data(tmp)
     report["upsert"] = {"items": rels, "importer": msg}
+    if date_writes:
+        report["upsert"]["dated"] = date_written(tmp)
+
+
+def date_written(subset: Path) -> int:
+    """Date each item the subset at `subset` wrote now: the importer gives it
+    the export's date, the source site's, which is often older than the site's
+    own work on it (a translation made from it). A site that keeps such work
+    up to date by modified dates asks for it (`date_writes`). Before the
+    deploy records its time, so the next deploy takes none of them for an
+    editor's change. Returns how many were dated."""
+    now = DateTime()
+    dated = 0
+    for data_json in sorted((subset / "content").glob("*/data.json")):
+        uid = json.loads(data_json.read_text()).get("UID")
+        obj = uuidToObject(uid, unrestricted=True) if uid else None
+        if obj is None:
+            continue
+        obj.setModificationDate(now)
+        obj.reindexObject(idxs=["modified"])
+        dated += 1
+    return dated
 
 
 def apply_review_states(
@@ -517,6 +542,7 @@ def apply_changeset(
     with_relations: bool = True,
     ignore_clobber_warnings: bool = False,
     whole_metadata: bool = False,
+    date_writes: bool = False,
     before_commit: Callable[[], None] | None = None,
     keep_settings: Iterable[str] = (),
 ) -> dict[str, Any]:
@@ -608,6 +634,7 @@ def apply_changeset(
             report,
             dir_for=dir_for,
             whole_metadata=whole_metadata,
+            date_writes=date_writes,
         )
         apply_review_states(site, cs, dist_content_dir, report, dir_for=dir_for)
         # Site-wide registry settings the content depends on (the translate
