@@ -13,6 +13,7 @@ import_delta refuses.
 
 from __future__ import annotations
 
+from .changeset import item_data_files
 from .classify import SITE_ROOT
 from collections.abc import Iterable
 from pathlib import Path
@@ -44,7 +45,7 @@ def _top(path: str) -> str:
 def _kept_at_root(content: Path, at_root: frozenset[str]) -> set[Path]:
     """The data.json files of the items that stay at the site root."""
     kept = set()
-    for data_file in content.glob("*/data.json"):
+    for data_file in item_data_files(content):
         if _top(json.loads(data_file.read_text()).get("@id", "")) in at_root:
             kept.add(data_file)
     return kept
@@ -89,7 +90,7 @@ def _items_under(
 ) -> None:
     """Every item's path (and its parent's) inside the container, but those
     that stay at the site root."""
-    for data_file in content.glob("*/data.json"):
+    for data_file in item_data_files(content):
         if data_file.parent.name == skip or data_file in kept:
             continue
         data = json.loads(data_file.read_text())
