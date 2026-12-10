@@ -1,5 +1,6 @@
 """`@import-delta`: import_delta over REST, beside plone.exportimport's
-`@import`, with the same permission.
+`@import`. A deploy (POST) needs its permission; the deploy record (GET) is
+anyone's.
 
 GET answers the catalog counter; read it before exporting, so that whatever
 changes during the export moves it. POST takes the partial export as a zip
@@ -205,19 +206,38 @@ def test_it_needs_a_counter_or_force(site, tmp_path, check):
     assert "counter" in body["error"]
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
-def test_it_needs_the_import_permission(site, tmp_path, method):
+def test_a_deploy_needs_the_import_permission(site, tmp_path):
     portal, counter = site
     delta = write_export(tmp_path / "delta", [ADDED])
     _, status = call(
         portal,
-        method,
+        "POST",
         {"counter": str(counter)},
-        delta if method == "POST" else None,
+        delta,
         auth=(TEST_USER_NAME, TEST_USER_PASSWORD),
     )
     assert status == 401
     assert "added" not in portal
+
+
+def test_anyone_may_read_the_deploy_record(site):
+    """What the site was last deployed from and its counters: a deploy plans
+    from it with one request, no credentials. Nothing in it is private."""
+    portal, counter = site
+    with api.env.adopt_roles(["Manager"]):
+        record(portal, "abc123", counter=counter)
+    transaction.commit()
+
+    response = requests.get(
+        f"{portal.absolute_url()}/@import-delta",
+        headers={"Accept": "application/json"},
+        timeout=60,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["export"] == "abc123"
+    assert body["deployed_counter"] == counter
 
 
 def test_a_report_holding_zodb_types_is_answered(site, tmp_path, monkeypatch):

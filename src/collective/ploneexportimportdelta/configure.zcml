@@ -5,11 +5,15 @@
 
   <include package="plone.exportimport" />
 
+  <!-- The deploy record (what the site was last deployed from, when, and the
+       catalog counters) is anyone's: nothing in it is private, and a deploy
+       plans from it with one request, no credentials. Deploying (POST) needs
+       the import permission. -->
   <plone:service
       method="GET"
       factory=".service.CounterGet"
       for="plone.base.interfaces.IPloneSiteRoot"
-      permission="plone.exportimport.import"
+      permission="zope2.Public"
       name="@import-delta"
       />
 
