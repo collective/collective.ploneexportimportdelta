@@ -1,0 +1,1 @@
+The type-rules check is on what an apply creates or moves, not what it updates: an update leaves an item where it is, and a multilingual site's language folders, which no type rule allows, are updated by any deploy that changes them.

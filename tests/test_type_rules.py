@@ -15,6 +15,7 @@ from collective.ploneexportimportdelta.deploy import deploy
 from collective.ploneexportimportdelta.deployed import record
 from pathlib import Path
 from plone import api
+from plone.dexterity.utils import createContent
 from plone.exportimport.importers import get_importer
 from Products.CMFPlone.interfaces.constrains import ENABLED
 from Products.CMFPlone.interfaces.constrains import ISelectableConstrainTypes
@@ -67,6 +68,17 @@ def site(functional, tmp_path):
     return portal, first
 
 
+def run_from(portal, previous, new, **kw):
+    """A deploy from `previous`, recorded first as the site's export."""
+    with api.env.adopt_roles(["Manager"]):
+        record(portal, "previous")
+    transaction.commit()
+    with api.env.adopt_roles(["Manager"]):
+        return deploy(
+            portal, previous, new, previous_id="previous", new_id="second", **kw
+        )
+
+
 def run(portal, previous, new, **kw):
     with api.env.adopt_roles(["Manager"]):
         return deploy(portal, previous, new, previous_id="first", new_id="second", **kw)
@@ -108,3 +120,30 @@ def test_an_item_its_container_allows_is_written(site, tmp_path):
     assert report["apply"]["committed"] is True
     transaction.begin()
     assert "page" in portal["box"]
+
+
+def test_an_update_to_an_item_already_where_the_rules_don_t_allow_goes_through(
+    site, tmp_path
+):
+    """Only creating or moving an item places it: an update leaves it where it
+    is. A site's own folders that no type rule allows (a multilingual site's
+    language folders, which plone.app.multilingual makes) are updated by
+    every deploy that changes them."""
+    portal, _ = site
+    # A folder already in /box, which doesn't allow folders: put there
+    # without the check, as an import (or plone.app.multilingual) does.
+    portal["box"]._setObject(
+        "inner", createContent("Folder", id="inner", title="Inner")
+    )
+    transaction.commit()
+    inner = {**FOLDER_IN_BOX, "UID": portal["box"]["inner"].UID()}
+    record_export = write_export(tmp_path / "with-inner", [BOX, inner])
+    changed = write_export(
+        tmp_path / "second", [BOX, {**inner, "title": "Inner, changed"}]
+    )
+
+    report = run_from(portal, record_export, changed, commit=True)
+
+    assert report["apply"]["committed"] is True
+    transaction.begin()
+    assert portal["box"]["inner"].title == "Inner, changed"
