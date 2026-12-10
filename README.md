@@ -54,8 +54,9 @@ The check is Plone's catalog counter (`portal_catalog.getCounter()`, the number 
 
 ```sh
 # Which export does the site hold, and its counter? Read the counter before
-# exporting: an edit during the export moves it.
-curl -u admin -H 'Accept: application/json' https://site/@import-delta
+# exporting: an edit during the export moves it. Anyone may read it: nothing
+# in it is private.
+curl -H 'Accept: application/json' https://site/@import-delta
 # {"counter": 4120, "export": "a1b2c3", "at": "2026-12-01T07:09:43.120934+00:00",
 #  "deployed_counter": 4120}
 
@@ -87,7 +88,7 @@ Any difference in an item's `data.json` or its files sends the item, whole; `--i
 
 Each item's action comes from the site, by UID: one it lacks is created, one at the same path is updated, one at another path is moved there (with a redirect from the old path) and updated. The answer is the report, with the `counter` to send next time. The site records that counter with the export (GET answers it as `deployed_counter`), so a caller can send it with the next deploy and be refused by any change made on the site since the last one, not only since it planned.
 
-Intermediate commits are off, so a deploy is one transaction: what the dry run showed is what commits, or nothing does. It needs the permission `plone.exportimport.import`, as `@import` does.
+Intermediate commits are off, so a deploy is one transaction: what the dry run showed is what commits, or nothing does. A deploy (POST) needs the permission `plone.exportimport.import`, as `@import` does; the record (GET) doesn't.
 
 ## The export the site holds, from git
 

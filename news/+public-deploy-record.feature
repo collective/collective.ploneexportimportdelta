@@ -1,0 +1,1 @@
+The deploy record (`GET @import-delta`: the export the site was last deployed from, when, and the catalog counters) is anyone's, so a deploy reads it with one request and no credentials. Deploying (`POST`) still needs the import permission.
