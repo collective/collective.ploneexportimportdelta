@@ -369,7 +369,7 @@ def write_path_export(where, items: list[dict]):
 
 def test_a_nested_item_of_a_path_named_export_goes_inside_the_container(site, tmp_path):
     portal, first = site
-    section = {**page("section", "Section", "e" * 32), "@type": "Folder"}
+    section = page("section", "Section", "e" * 32)
     child = {**page("child", "Child", "f" * 32), "@id": "/section/child"}
     new = write_path_export(
         tmp_path / "nested", [KEPT, CHANGED, REMOVED, section, child]
