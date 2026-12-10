@@ -26,9 +26,12 @@ from Acquisition import aq_inner
 from Acquisition import aq_parent
 from pathlib import Path
 from plone import api
+from plone.app.contenttypes.utils import migrate_base_class_to_new_class
+from plone.dexterity.utils import resolveDottedName
 from plone.exportimport.utils.redirects import get_redirects
 from plone.exportimport.utils.redirects import set_redirects
 from plone.exportimport.importers.content import ContentImporter
+from Products.BTreeFolder2.BTreeFolder2 import BTreeFolder2Base
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.interfaces.constrains import ENABLED
 from Products.CMFPlone.interfaces.constrains import IConstrainTypes
@@ -46,6 +49,71 @@ import transaction
 class TypeRulesBroken(Exception):
     """What an apply wrote puts items where the site's type rules don't allow
     them: nothing is committed."""
+
+
+class RetypeRefused(Exception):
+    """An item the export has as another type can't be converted in place:
+    nothing is committed."""
+
+
+def apply_retypes(
+    site,
+    cs: ChangeSet,
+    dist_content_dir: Path,
+    report: dict[str, Any],
+    dir_for=None,
+) -> None:
+    """Each updated item whose type in the export isn't its type on the site
+    is converted in place, before the update writes to it: its portal_type and
+    its class (its new type's FTI's), keeping its UID, contents, history and
+    path, then reindexed. The importer updates whatever is at the path, so
+    without this it stays its old type; removing and re-adding it would delete
+    its contents. Refused (RetypeRefused, nothing committed) where the item at
+    the path isn't the export's (another UID), or where a container would
+    become an item, orphaning its contents."""
+    resolve = dir_for or (lambda rel: rel)
+    planned: list[tuple[str, str, str]] = []
+    refused: list[str] = []
+    for rel in cs.updates:
+        obj = _traverse(site, rel)
+        if obj is None:
+            continue
+        data = json.loads(
+            (Path(dist_content_dir) / resolve(rel) / "data.json").read_text()
+        )
+        new_type = data["@type"]
+        if obj.portal_type == new_type:
+            continue
+        if data.get("UID") and obj.UID() != data["UID"]:
+            refused.append(
+                f"{rel}: the site's {obj.portal_type} is {obj.UID()}, "
+                f"the export's {new_type} is {data['UID']}"
+            )
+            continue
+        new_class = resolveDottedName(site.portal_types[new_type].klass)
+        if isinstance(obj, BTreeFolder2Base) and not issubclass(
+            new_class, BTreeFolder2Base
+        ):
+            refused.append(
+                f"{rel}: a {obj.portal_type} holds content, and a {new_type} can't"
+            )
+            continue
+        planned.append((rel, obj.portal_type, new_type))
+    if refused:
+        transaction.abort()
+        raise RetypeRefused(
+            f"{len(refused)} item(s) can't change type in place "
+            "(nothing committed): " + "; ".join(refused)
+        )
+    done = []
+    for rel, old_type, new_type in planned:
+        obj = _traverse(site, rel)
+        obj.portal_type = new_type
+        migrate_base_class_to_new_class(obj)
+        # The class swap re-sets the object in its container: traverse again.
+        _traverse(site, rel).reindexObject()
+        done.append({"path": rel, "from": old_type, "to": new_type})
+    report["retype"] = done
 
 
 def _not_allowed_here(obj) -> str | None:
@@ -663,6 +731,9 @@ def apply_changeset(
         # relocate into what the upserts created; deletes remove; redirects
         # last (the source path is now vacated).
         apply_moves(site, cs, report, early=True)
+        # Before the upserts: the importer updates whatever is at a path, so
+        # an item the export has as another type is converted first.
+        apply_retypes(site, cs, dist_content_dir, report, dir_for=dir_for)
         apply_upserts(
             site,
             cs,
