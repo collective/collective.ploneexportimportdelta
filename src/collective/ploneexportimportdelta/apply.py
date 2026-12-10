@@ -70,11 +70,14 @@ def _not_allowed_here(obj) -> str | None:
 
 
 def check_type_rules(site, cs: ChangeSet, report: dict[str, Any]) -> None:
-    """Every item the apply created, updated or moved is where the site's
-    type rules allow it; else the transaction is aborted (a dry run's too) and
+    """Every item the apply created or moved is where the site's type rules
+    allow it; else the transaction is aborted (a dry run's too) and
     TypeRulesBroken names each. The importer creates items without the check
-    an editor's adding makes."""
-    written = [*cs.creates, *cs.updates, *(m["dst"] for m in cs.moves)]
+    an editor's adding makes. An update leaves an item where it is: a site's
+    own folders that no type rule allows (a multilingual site's language
+    folders, which plone.app.multilingual makes) are updated by any deploy
+    that changes them."""
+    written = [*cs.creates, *(m["dst"] for m in cs.moves)]
     broken = []
     for rel in written:
         obj = _traverse(site, rel)
