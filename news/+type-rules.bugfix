@@ -1,0 +1,1 @@
+An apply follows the site's type rules: an item it creates, updates or moves where its container (by its type, or its restrictions) doesn't allow its type is refused, and nothing is committed. A dry run reports the same. The importer creates items without the check an editor's adding makes, so an export could put a folder where no editor could.

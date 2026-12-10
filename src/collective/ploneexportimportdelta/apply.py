@@ -22,12 +22,16 @@ from .changeset import ChangeSet
 from .changeset import load_relations
 from .changeset import review_state_action
 from .changeset import split_id
+from Acquisition import aq_inner
+from Acquisition import aq_parent
 from pathlib import Path
 from plone import api
 from plone.exportimport.utils.redirects import get_redirects
 from plone.exportimport.utils.redirects import set_redirects
 from plone.exportimport.importers.content import ContentImporter
 from Products.CMFCore.utils import getToolByName
+from Products.CMFPlone.interfaces.constrains import ENABLED
+from Products.CMFPlone.interfaces.constrains import IConstrainTypes
 from Products.CMFPlone.relationhelper import restore_relations
 from collections.abc import Callable
 from collections.abc import Iterable
@@ -37,6 +41,55 @@ from zope.component.hooks import site as site_hook
 import json
 import tempfile
 import transaction
+
+
+class TypeRulesBroken(Exception):
+    """What an apply wrote puts items where the site's type rules don't allow
+    them: nothing is committed."""
+
+
+def _not_allowed_here(obj) -> str | None:
+    """Why `obj` breaks its container's type rules, as an editor adding it
+    there would be stopped: its container's type doesn't allow its type, or
+    the container's restrictions don't. None where it's allowed."""
+    container = aq_parent(aq_inner(obj))
+    get_type_info = getattr(container, "getTypeInfo", None)
+    if get_type_info is None:
+        return None  # not content (the Zope root): no type rules
+    where = "/".join(container.getPhysicalPath())
+    if not get_type_info().allowType(obj.portal_type):
+        return f"{obj.portal_type} isn't allowed in {where} ({container.portal_type})"
+    constraints = IConstrainTypes(container, None)
+    if (
+        constraints is not None
+        and constraints.getConstrainTypesMode() == ENABLED
+        and obj.portal_type not in constraints.getLocallyAllowedTypes()
+    ):
+        return f"{obj.portal_type} isn't allowed in {where} (its restrictions)"
+    return None
+
+
+def check_type_rules(site, cs: ChangeSet, report: dict[str, Any]) -> None:
+    """Every item the apply created, updated or moved is where the site's
+    type rules allow it; else the transaction is aborted (a dry run's too) and
+    TypeRulesBroken names each. The importer creates items without the check
+    an editor's adding makes."""
+    written = [*cs.creates, *cs.updates, *(m["dst"] for m in cs.moves)]
+    broken = []
+    for rel in written:
+        obj = _traverse(site, rel)
+        if obj is None:
+            continue  # gone again (a delete): nothing there to break a rule
+        why = _not_allowed_here(obj)
+        if why is not None:
+            broken.append(f"{rel}: {why}")
+    report["type_rules"] = {"checked": len(written), "broken": broken}
+    if broken:
+        transaction.abort()
+        raise TypeRulesBroken(
+            f"{len(broken)} item(s) where the site's type rules don't allow "
+            "them (nothing committed): " + "; ".join(broken)
+        )
 
 
 def _physical(site, path: str) -> str:
@@ -629,6 +682,7 @@ def apply_changeset(
         apply_moves(site, cs, report)
         apply_deletes(site, cs, report)
         apply_redirects(site, cs, report)
+        check_type_rules(site, cs, report)
     if dry_run:
         transaction.abort()
         report["committed"] = False
