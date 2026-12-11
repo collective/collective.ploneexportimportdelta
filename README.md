@@ -8,7 +8,7 @@ It needs Plone 6.2 (plone.exportimport 2.0.1 or later). A deploy script calls it
 
 ## What a deploy does
 
-- **Creates and updates** go through plone.exportimport's own importer, for just the changed items.
+- **Creates and updates** go through plone.exportimport's own importer, for just the changed items. Each is indexed once, with everything that was set on it, in the same transaction.
 - **A change of review state alone** is a workflow transition. The item is not imported again, so its text, a PDF's included, is not indexed again.
 - **Moves** keep the item's UID, history and place in its folder, and leave a redirect from the old path.
 - **Deletes** remove the item, and its address answers 404. To send a deleted page's visitors somewhere else, add the redirect to `redirects.json`.

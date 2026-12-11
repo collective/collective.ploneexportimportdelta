@@ -22,6 +22,7 @@ from .changeset import ChangeSet
 from .changeset import load_relations
 from .changeset import review_state_action
 from .changeset import split_id
+from .indexing import DeferredContentImporter
 from Acquisition import aq_inner
 from Acquisition import aq_parent
 from pathlib import Path
@@ -30,7 +31,6 @@ from plone.app.contenttypes.utils import migrate_base_class_to_new_class
 from plone.dexterity.utils import resolveDottedName
 from plone.exportimport.utils.redirects import get_redirects
 from plone.exportimport.utils.redirects import set_redirects
-from plone.exportimport.importers.content import ContentImporter
 from Products.BTreeFolder2.BTreeFolder2 import BTreeFolder2Base
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.interfaces.constrains import ENABLED
@@ -201,7 +201,7 @@ def apply_upserts(
     # ContentImporter.import_data(base) reads base/content/__metadata__.json and
     # upserts each listed item by path (construct = update-in-place if the path
     # exists, else create) — see plone/exportimport/importers/content.py.
-    importer = ContentImporter(site)
+    importer = DeferredContentImporter(site)
     # NEVER let the importer commit mid-run: apply_changeset's final
     # abort/commit is the ONLY transaction boundary, and a dry-run on the LIVE
     # site must be fully abortable. plone.exportimport commits internally by
@@ -472,13 +472,20 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
     # RelationsImporter does (both ends).
     catalog = getToolByName(site, "portal_catalog")
     scales_keys: dict[str, Any] = {}
-    for rel in missing:
-        from_obj = api.content.get(UID=rel["from_uuid"])
-        api.content.get(UID=rel["to_uuid"]).reindexObject()
+    # Every object first, then every reindex, then every look at the result: a
+    # lookup processes the indexing queue, and between two reindexes it would
+    # keep the second of an item several relate to from merging with the first.
+    ends = [
+        (api.content.get(UID=rel["from_uuid"]), api.content.get(UID=rel["to_uuid"]))
+        for rel in missing
+    ]
+    for from_obj, to_obj in ends:
+        to_obj.reindexObject()
         from_obj.reindexObject(
             idxs=["image_scales", "image_field", "hasPreviewImage"],
             update_metadata=True,
         )
+    for rel, (from_obj, _) in zip(missing, ends, strict=True):
         brains = catalog(UID=rel["from_uuid"])
         sc = getattr(brains[0], "image_scales", None) if brains else None
         scales_keys[from_obj.getId()] = (
