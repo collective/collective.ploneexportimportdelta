@@ -159,6 +159,47 @@ def test_an_item_several_relate_to_is_reindexed_for_them_once(site, tmp_path, fu
     assert full["/plone/p0"] == 2
 
 
+def test_an_item_a_restored_relation_points_to_keeps_its_date(site, tmp_path):
+    """The relation's target is reindexed, not written: an apply that changes
+    only the page a relation is from leaves the date of the one it points to
+    alone, as it does every other item it didn't write."""
+    with api.env.adopt_roles(["Manager"]):
+        deploy(
+            site,
+            write_export(tmp_path / "first", []),
+            write_export(tmp_path / "second", [page(0), page(1)]),
+            previous_id="first",
+            new_id="second",
+            commit=True,
+        )
+        transaction.begin()
+        changed = {**page(1), "title": "Page 1, changed"}
+        report = deploy(
+            site,
+            tmp_path / "second",
+            write_export(
+                tmp_path / "third",
+                [page(0), changed],
+                [
+                    {
+                        "from_uuid": uid(1),
+                        "to_uuid": uid(0),
+                        "from_attribute": "relatedItems",
+                    }
+                ],
+            ),
+            previous_id="second",
+            new_id="third",
+            commit=True,
+        )
+    transaction.begin()
+    assert report["apply"]["relations"]["restored"] == 1
+    assert site["p1"].title == "Page 1, changed"
+    assert site["p0"].modified().ISO8601() == "2021-01-01T00:00:00+00:00"
+    [brain] = site.portal_catalog.unrestrictedSearchResults(UID=uid(0))
+    assert brain.modified.ISO8601() == "2021-01-01T00:00:00+00:00"
+
+
 def test_the_transaction_s_hooks_don_t_grow_with_the_items(site, tmp_path, monkeypatch):
     hooks = []
     joined = cmf_indexing.QueueTM.register

@@ -32,6 +32,7 @@ from plone.dexterity.utils import resolveDottedName
 from plone.exportimport.utils.redirects import get_redirects
 from plone.exportimport.utils.redirects import set_redirects
 from Products.BTreeFolder2.BTreeFolder2 import BTreeFolder2Base
+from Products.CMFCore.indexing import getQueue
 from Products.CMFCore.utils import getToolByName
 from Products.CMFPlone.interfaces.constrains import ENABLED
 from Products.CMFPlone.interfaces.constrains import IConstrainTypes
@@ -479,8 +480,14 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
         (api.content.get(UID=rel["from_uuid"]), api.content.get(UID=rel["to_uuid"]))
         for rel in missing
     ]
+    queue = getQueue()
     for from_obj, to_obj in ends:
-        to_obj.reindexObject()
+        # In full, merged with its other reindexes as reindexObject() would
+        # be, but not dated: reindexObject() with no index named first sets
+        # the item's modified to now (notifyModified), and the target is not
+        # an item the apply wrote. It was every page and file a written page
+        # links to.
+        queue.reindex(to_obj)
         from_obj.reindexObject(
             idxs=["image_scales", "image_field", "hasPreviewImage"],
             update_metadata=True,

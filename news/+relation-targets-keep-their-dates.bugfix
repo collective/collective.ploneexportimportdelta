@@ -1,0 +1,1 @@
+An apply that restores a relation leaves the date of the item it points to alone. The target was reindexed with `reindexObject()`, which sets an item's modified to now when no index is named, so every page and file that a written page links to took the time of the apply, though the apply didn't write it.
