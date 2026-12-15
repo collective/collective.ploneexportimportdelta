@@ -90,6 +90,39 @@ def test_a_changed_item_is_an_update():
     assert plan.updates == ["services/x"]
 
 
+def test_a_new_publishing_date_alone_is_an_update():
+    """An item's date is content: a converter that corrects one (a report
+    dated by the report it was published with) changes the item. It never
+    reached the site while the compare left dates out."""
+    plan = plan_of(
+        tree(("services/x", doc("services/x", UID_X, effective="2018-06-12T16:03:00+00:00"))),
+        tree(("services/x", doc("services/x", UID_X, effective="2018-09-19T20:50:00+00:00"))),
+    )
+    assert plan.actions_for("services/x") == Action.UPDATE
+
+
+def test_a_new_creation_date_alone_is_an_update():
+    plan = plan_of(
+        tree(("services/x", doc("services/x", UID_X, created="2020-01-01T00:00:00+00:00"))),
+        tree(("services/x", doc("services/x", UID_X, created="2021-01-01T00:00:00+00:00"))),
+    )
+    assert plan.actions_for("services/x") == Action.UPDATE
+
+
+def test_the_same_moment_written_another_way_is_the_same_date():
+    """UTC, an offset, no zone (which the import reads as UTC), and seconds
+    the other side leaves out: one moment, not a change."""
+    written = [
+        "2018-09-19T20:50:00+00:00",
+        "2018-09-20T06:50:00+10:00",
+        "2018-09-19T20:50:00",
+        "2018-09-19T20:50:42",
+        "2018-09-19T20:50:42.123456+00:00",
+    ]
+    keys = {_mod.content_key(doc("services/x", UID_X, effective=w, created=w)) for w in written}
+    assert len(keys) == 1
+
+
 def test_a_new_item_is_a_create():
     plan = plan_of(tree(), tree(("services/x", doc("services/x", UID_X))))
     assert plan.creates == ["services/x"]
