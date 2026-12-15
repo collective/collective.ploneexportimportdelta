@@ -95,16 +95,28 @@ def test_a_new_publishing_date_alone_is_an_update():
     dated by the report it was published with) changes the item. It never
     reached the site while the compare left dates out."""
     plan = plan_of(
-        tree(("services/x", doc("services/x", UID_X, effective="2018-06-12T16:03:00+00:00"))),
-        tree(("services/x", doc("services/x", UID_X, effective="2018-09-19T20:50:00+00:00"))),
+        tree((
+            "services/x",
+            doc("services/x", UID_X, effective="2018-06-12T16:03:00+00:00"),
+        )),
+        tree((
+            "services/x",
+            doc("services/x", UID_X, effective="2018-09-19T20:50:00+00:00"),
+        )),
     )
     assert plan.actions_for("services/x") == Action.UPDATE
 
 
 def test_a_new_creation_date_alone_is_an_update():
     plan = plan_of(
-        tree(("services/x", doc("services/x", UID_X, created="2020-01-01T00:00:00+00:00"))),
-        tree(("services/x", doc("services/x", UID_X, created="2021-01-01T00:00:00+00:00"))),
+        tree((
+            "services/x",
+            doc("services/x", UID_X, created="2020-01-01T00:00:00+00:00"),
+        )),
+        tree((
+            "services/x",
+            doc("services/x", UID_X, created="2021-01-01T00:00:00+00:00"),
+        )),
     )
     assert plan.actions_for("services/x") == Action.UPDATE
 
@@ -119,7 +131,10 @@ def test_the_same_moment_written_another_way_is_the_same_date():
         "2018-09-19T20:50:42",
         "2018-09-19T20:50:42.123456+00:00",
     ]
-    keys = {_mod.content_key(doc("services/x", UID_X, effective=w, created=w)) for w in written}
+    keys = {
+        _mod.content_key(doc("services/x", UID_X, effective=w, created=w))
+        for w in written
+    }
     assert len(keys) == 1
 
 
