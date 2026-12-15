@@ -1,0 +1,1 @@
+An item's dates (created, effective) are content: a change to one alone makes the item an update. The compare left them out, so a converter's correction of a date never reached the site. One moment written two ways (UTC, an offset, no zone, seconds left out) is still the same date.

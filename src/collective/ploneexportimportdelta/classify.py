@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from .changeset import item_data_files
 from dataclasses import dataclass
+from datetime import datetime
+from datetime import timezone
 from dataclasses import field
 from pathlib import Path
 from types import MappingProxyType
@@ -36,13 +38,10 @@ SITE_ROOT = "plone_site_root"
 # differing only here compare equal. Timestamps/version/history are volatile;
 # the rest are derived fields the exporter emits and the importer ignores.
 VOLATILE: frozenset[str] = frozenset({
-    # volatile metadata. created and effective are volatile too: a converted
-    # tree can store naive local datetimes while the live site serializes
-    # tz-aware UTC, so they never compare equal and every page false-flagged
-    # as a live editor edit (71 clobbers on a site nobody edited). Date
-    # corrections don't sync through the delta as a result.
-    "created",
-    "effective",
+    # volatile metadata. created and effective are NOT: an item's dates are
+    # content, and a converter's correction of one has to reach the site.
+    # They compare as moments (AUTHOR_DATES), so one moment written two ways
+    # is not a change.
     # language: the layout stores "##DEFAULT##" while the live exporter
     # resolves it (usually "en") — absent-vs-resolved never compares equal,
     # so every translated page warned. allow_discussion: None == False
@@ -199,6 +198,21 @@ class CompareRules:
 NO_RULES = CompareRules()
 
 
+# The dates an item carries as content. A tree writes one moment in several
+# ways: UTC or an offset, with or without seconds, or with no zone at all,
+# which the import reads as UTC (plone.restapi's deserializer). Each is
+# compared as its moment in UTC, to the minute.
+AUTHOR_DATES: tuple[str, ...] = ("created", "effective")
+
+
+def _moment(value: str) -> str:
+    """`value`, an ISO date and time, as its moment in UTC to the minute."""
+    when = datetime.fromisoformat(value)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+
 def cleaned_for_compare(
     data: dict[str, Any], rules: CompareRules = NO_RULES
 ) -> dict[str, Any]:
@@ -242,6 +256,9 @@ def cleaned_for_compare(
     ):
         cleaned.pop("blocks", None)
         cleaned.pop("blocks_layout", None)
+    for key in AUTHOR_DATES:
+        if isinstance(cleaned.get(key), str):
+            cleaned[key] = _moment(cleaned[key])
     # An item on its type's default view is the same unset state: Plone sets
     # `layout: document_view` when it creates a page, and a converted tree
     # leaves the key out, so every page a delta CREATED warned as a live edit
@@ -276,15 +293,6 @@ def cleaned_for_compare(
 def content_key(data: dict[str, Any], rules: CompareRules = NO_RULES) -> str:
     """Canonical JSON of the meaningful content (volatile fields removed)."""
     cleaned = cleaned_for_compare(data, rules)
-    # Author-date fields (created/effective) ARE synced, but the live export and
-    # hand-maintained git serialize them with different sub-minute precision / tz
-    # (e.g. "2023-07-12T21:29:00+00:00" vs "2023-07-12T21:29:42"). A 42-second
-    # difference is serialization noise, not a content edit — normalize to minute
-    # precision so it can't register as a divergence (and falsely clobber a deploy).
-    for _dk in ("effective", "created"):
-        _v = cleaned.get(_dk)
-        if isinstance(_v, str) and len(_v) >= 16 and _v[10:11] == "T":
-            cleaned[_dk] = _v[:16]
     return json.dumps(cleaned, sort_keys=True, ensure_ascii=False)
 
 
