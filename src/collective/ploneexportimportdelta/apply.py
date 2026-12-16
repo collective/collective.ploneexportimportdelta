@@ -112,7 +112,10 @@ def apply_retypes(
         obj.portal_type = new_type
         migrate_base_class_to_new_class(obj)
         # The class swap re-sets the object in its container: traverse again.
-        _traverse(site, rel).reindexObject()
+        # Queued in full, not with reindexObject(), which with no index named
+        # first dates the item now: converting it isn't editing it, and the
+        # update that follows writes the export's dates.
+        getQueue().reindex(_traverse(site, rel))
         done.append({"path": rel, "from": old_type, "to": new_type})
     report["retype"] = done
 

@@ -1,1 +1,2 @@
 A relation the site already has is left as it is. The check for a missing one looked it up as the user the apply runs as, and a relation whose ends that user may not View read as missing: every apply restored them all again and reindexed their targets.
+Converting an item to its new type reindexes it without dating it.
