@@ -9,6 +9,7 @@ all run while the database is locked.
 
 from __future__ import annotations
 
+from AccessControl import getSecurityManager
 from collections import Counter
 from collective.ploneexportimportdelta.deploy import deploy
 from collective.ploneexportimportdelta.deployed import record
@@ -198,6 +199,47 @@ def test_an_item_a_restored_relation_points_to_keeps_its_date(site, tmp_path):
     assert site["p0"].modified().ISO8601() == "2021-01-01T00:00:00+00:00"
     [brain] = site.portal_catalog.unrestrictedSearchResults(UID=uid(0))
     assert brain.modified.ISO8601() == "2021-01-01T00:00:00+00:00"
+
+
+def test_a_relation_the_site_has_is_not_restored_again(site, tmp_path):
+    """relations.json comes whole with every delta: one the site already has
+    is left as it is, whoever the apply runs as. plone.api's relation lookup
+    leaves out a relation whose ends the current user may not View, and the
+    apply's user (here too) may not: every relation read as missing, was
+    restored again, and its target reindexed, every apply."""
+    related = {
+        "from_uuid": uid(1),
+        "to_uuid": uid(0),
+        "from_attribute": "relatedItems",
+    }
+    with api.env.adopt_roles(["Manager"]):
+        deploy(
+            site,
+            write_export(tmp_path / "first", []),
+            write_export(tmp_path / "second", [page(0), page(1)], [related]),
+            previous_id="first",
+            new_id="second",
+            commit=True,
+        )
+    transaction.begin()
+    with api.env.adopt_roles(["Manager"]):
+        [relation] = api.relation.get(
+            source=site["p1"], relationship="relatedItems", unrestricted=True
+        )
+        assert not getSecurityManager().checkPermission("View", relation.from_object)
+        changed = {**page(1), "title": "Page 1, changed"}
+        report = deploy(
+            site,
+            tmp_path / "second",
+            write_export(tmp_path / "third", [page(0), changed], [related]),
+            previous_id="second",
+            new_id="third",
+            commit=True,
+        )
+    transaction.begin()
+    assert report["apply"]["relations"]["restored"] == 0
+    assert report["apply"]["relations"]["already_there"] == 1
+    assert [rel.to_object for rel in site["p1"].relatedItems] == [site["p0"]]
 
 
 def test_the_transaction_s_hooks_don_t_grow_with_the_items(site, tmp_path, monkeypatch):

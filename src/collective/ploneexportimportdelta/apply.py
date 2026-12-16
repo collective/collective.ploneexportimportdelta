@@ -456,6 +456,9 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
     # relations.json comes whole with every delta. Restoring and reindexing a
     # relation the site already has changes nothing but the catalog counter,
     # which then reads as an edit; only the missing ones are restored.
+    # Unrestricted: the lookup otherwise leaves out a relation whose ends the
+    # apply's user may not View (a script's user may View nothing), and every
+    # relation read as missing.
     missing = [
         rel
         for rel in relations
@@ -463,6 +466,7 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
             source=api.content.get(UID=rel["from_uuid"]),
             target=api.content.get(UID=rel["to_uuid"]),
             relationship=rel["from_attribute"],
+            unrestricted=True,
         )
     ]
     if missing:
