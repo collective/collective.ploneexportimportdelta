@@ -112,7 +112,10 @@ def apply_retypes(
         obj.portal_type = new_type
         migrate_base_class_to_new_class(obj)
         # The class swap re-sets the object in its container: traverse again.
-        _traverse(site, rel).reindexObject()
+        # Queued in full, not with reindexObject(), which with no index named
+        # first dates the item now: converting it isn't editing it, and the
+        # update that follows writes the export's dates.
+        getQueue().reindex(_traverse(site, rel))
         done.append({"path": rel, "from": old_type, "to": new_type})
     report["retype"] = done
 
@@ -456,6 +459,9 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
     # relations.json comes whole with every delta. Restoring and reindexing a
     # relation the site already has changes nothing but the catalog counter,
     # which then reads as an edit; only the missing ones are restored.
+    # Unrestricted: the lookup otherwise leaves out a relation whose ends the
+    # apply's user may not View (a script's user may View nothing), and every
+    # relation read as missing.
     missing = [
         rel
         for rel in relations
@@ -463,6 +469,7 @@ def apply_relations(site, dist_content_dir, report: dict[str, Any]) -> None:
             source=api.content.get(UID=rel["from_uuid"]),
             target=api.content.get(UID=rel["to_uuid"]),
             relationship=rel["from_attribute"],
+            unrestricted=True,
         )
     ]
     if missing:

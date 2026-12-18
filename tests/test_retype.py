@@ -102,6 +102,25 @@ def test_a_retyped_item_is_catalogued_as_its_new_type(site, tmp_path):
     assert brain.portal_type == "Document"
 
 
+def test_a_retyped_item_keeps_the_export_s_date(site, tmp_path):
+    """Converting it reindexes it, which doesn't date it: its dates are the
+    export's, as the update writes them, on the item and in the catalog."""
+    portal, first = site
+    dated = {
+        **BOX_AS_PAGE,
+        "created": "2020-01-01T00:00:00+00:00",
+        "modified": "2021-01-01T00:00:00+00:00",
+    }
+    new = write_export(tmp_path / "second", [dated, PAGE_IN_BOX])
+
+    run(portal, first, new, commit=True)
+
+    transaction.begin()
+    assert portal["box"].modified().ISO8601() == "2021-01-01T00:00:00+00:00"
+    [brain] = portal.portal_catalog.unrestrictedSearchResults(UID="a" * 32)
+    assert brain.modified.ISO8601() == "2021-01-01T00:00:00+00:00"
+
+
 def test_a_dry_run_reports_the_retype_and_writes_nothing(site, tmp_path):
     portal, first = site
     new = write_export(tmp_path / "second", [BOX_AS_PAGE, PAGE_IN_BOX])
